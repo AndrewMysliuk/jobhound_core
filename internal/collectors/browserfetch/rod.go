@@ -237,27 +237,45 @@ func browserUserAgentOverride() *proto.NetworkSetUserAgentOverride {
 }
 
 func waitPastChallenge(p *rod.Page, html string) (string, error) {
-	if !cloudflareChallenge(html) {
+	if !interstitialChallenge(html) {
 		return html, nil
 	}
 	for range 12 {
 		if err := sleepOrCtxDone(p.GetContext(), time.Second); err != nil {
-			return "", fmt.Errorf("browserfetch: cloudflare challenge: %w", err)
+			return "", fmt.Errorf("browserfetch: interstitial challenge: %w", err)
 		}
 		next, err := p.HTML()
 		if err != nil {
 			return "", fmt.Errorf("browserfetch: read html: %w", err)
 		}
 		html = next
-		if !cloudflareChallenge(html) {
+		if !interstitialChallenge(html) {
 			return html, nil
 		}
 	}
 	return html, nil
 }
 
-func cloudflareChallenge(html string) bool {
-	return strings.Contains(html, "Just a moment") || strings.Contains(html, "cf-challenge")
+// interstitialMarkers are substrings of a bot-check interstitial served in place of the page.
+// Cloudflare: "Just a moment" / "cf-challenge". Vercel: the Security Checkpoint page, whose
+// "We're verifying your browser" line is matched from "verifying your browser" on, so the
+// apostrophe may arrive straight, typographic or entity-escaped.
+var interstitialMarkers = []string{
+	"Just a moment",
+	"cf-challenge",
+	"Vercel Security Checkpoint",
+	"verifying your browser",
+}
+
+// interstitialChallenge reports whether html is a challenge/checkpoint page rather than the
+// requested document, so waitPastChallenge re-reads the page instead of returning the interstitial.
+func interstitialChallenge(html string) bool {
+	for _, marker := range interstitialMarkers {
+		if strings.Contains(html, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func cloudflareBlocked(html []byte) bool {

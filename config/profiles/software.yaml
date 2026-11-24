@@ -9,12 +9,15 @@ sources:
   - working_nomads
   - himalayas
   - remotify_europe
+  - remotehunt
+  - remoteok
   - we_work_remotely
   - wellfound
   - vue_jobs
   - golang_cafe
   - dou_ua
   - builtin
+  - echojobs
   - consider_andreessen_horowitz
   - consider_lightspeed
   - consider_sequoia_capital
@@ -48,6 +51,34 @@ wellfound_roles:
   - frontend-engineer
   - full-stack-engineer
   - backend-engineer
+
+# One child per lane slug.
+children:
+  # remotehunt: robots.txt disallows /jobs?, so lanes are path slugs only.
+  # There is no vue lane on that board: vue has to come out of the description text.
+  remotehunt:
+    - remote-jobs/romania/engineering
+    - jobs/remote-typescript-developer
+    - jobs/remote-golang-developer
+    - jobs/remote-frontend-engineer
+    - jobs/remote-full-stack-engineer
+    - jobs/remote-backend-engineer
+  # echojobs free SEO lanes: page 1 only (24 cards). ?page=2 is a paywall panel, never requested.
+  # The three stack lanes match queries: vue / typescript / golang; there is no Romania lane.
+  echojobs:
+    - vue-jobs
+    - typescript-jobs
+    - golang-jobs
+    - frontend-engineer-jobs
+    - fullstack-engineer-jobs
+    - backend-engineer-jobs
+    - software-jobs-in-germany
+    - software-jobs-in-netherlands
+    - software-jobs-in-united-kingdom
+    - software-jobs-in-france
+    - software-jobs-in-ireland
+    - software-jobs-in-spain
+    - software-jobs-in-poland
 
 
 gate_role:

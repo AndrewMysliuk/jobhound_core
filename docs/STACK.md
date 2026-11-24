@@ -160,6 +160,9 @@ From `internal/config` (single source). Values not listed. Rows below are taken 
 | `JOBHOUND_COLLECTOR_HIMALAYAS_SEARCH` | Search query. Default: empty (full feed). |
 | `JOBHOUND_COLLECTOR_BUILTIN_INTER_REQUEST_DELAY_MS` | Built In delay, milliseconds. Default: 1000. |
 | `JOBHOUND_COLLECTOR_BUILTIN_USE_BROWSER` | Built In via rod. Default: true. 0 / false / no / off forces net/http. |
+| `JOBHOUND_COLLECTOR_ECHOJOBS_DISABLED` | Skip echojobs. Default: false. |
+| `JOBHOUND_COLLECTOR_ECHOJOBS_INTER_REQUEST_DELAY_MS` | echojobs delay between browser loads, milliseconds. 0 means no delay. Default: 1500. |
+| `JOBHOUND_COLLECTOR_ECHOJOBS_MAX_DETAILS` | echojobs detail fetches per lane. 0 collector default (24), -1 unlimited. Default: 0. |
 | `JOBHOUND_BROWSER_ENABLED` | Rod on/off. Default: true. 0 / false / no / off disables. |
 | `JOBHOUND_BROWSER_BIN` | Chromium binary. Default: empty. |
 | `JOBHOUND_BROWSER_USER_DATA_DIR` | Chromium profile dir. Default: empty. |

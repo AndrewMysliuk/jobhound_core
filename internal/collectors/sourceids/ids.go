@@ -12,6 +12,7 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/consider"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dezeen"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dou"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/echojobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/ejobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/europeremotely"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/getro"
@@ -19,6 +20,8 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/himalayas"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/hipo"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/landscapeinstitute"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotehunt"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remoteok"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotifyeurope"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/riba"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/vuejobs"
@@ -35,12 +38,15 @@ func KnownSourceIDs() []string {
 		workingnomads.SourceName,
 		himalayas.SourceName,
 		remotifyeurope.SourceName,
+		remotehunt.SourceName,
+		remoteok.SourceName,
 		weworkremotely.SourceName,
 		wellfound.SourceName,
 		vuejobs.SourceName,
 		golangcafe.SourceName,
 		dou.SourceName,
 		builtin.SourceName,
+		echojobs.SourceName,
 		bestjobs.SourceName,
 		hipo.SourceName,
 		ejobs.SourceName,

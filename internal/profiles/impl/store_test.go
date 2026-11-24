@@ -19,12 +19,14 @@ var contractSourceIDs = []string{
 	"working_nomads",
 	"himalayas",
 	"remotify_europe",
+	"remotehunt", "remoteok",
 	"we_work_remotely",
 	"wellfound",
 	"vue_jobs",
 	"golang_cafe",
 	"dou_ua",
 	"builtin",
+	"echojobs",
 	"consider_andreessen_horowitz",
 	"consider_lightspeed",
 	"consider_sequoia_capital",
@@ -66,6 +68,29 @@ func TestFileStoreLoadsShippedProfiles(t *testing.T) {
 		require.Contains(t, known, id)
 	}
 	require.Equal(t, []string{"vue", "typescript", "golang"}, got.Queries)
+	require.Equal(t, []string{
+		"remote-jobs/romania/engineering",
+		"jobs/remote-typescript-developer",
+		"jobs/remote-golang-developer",
+		"jobs/remote-frontend-engineer",
+		"jobs/remote-full-stack-engineer",
+		"jobs/remote-backend-engineer",
+	}, got.Children["remotehunt"])
+	require.Equal(t, []string{
+		"vue-jobs",
+		"typescript-jobs",
+		"golang-jobs",
+		"frontend-engineer-jobs",
+		"fullstack-engineer-jobs",
+		"backend-engineer-jobs",
+		"software-jobs-in-germany",
+		"software-jobs-in-netherlands",
+		"software-jobs-in-united-kingdom",
+		"software-jobs-in-france",
+		"software-jobs-in-ireland",
+		"software-jobs-in-spain",
+		"software-jobs-in-poland",
+	}, got.Children["echojobs"])
 	require.Equal(t, []string{
 		"frontend-engineer",
 		"full-stack-engineer",

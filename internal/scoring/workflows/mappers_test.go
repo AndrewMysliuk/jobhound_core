@@ -18,6 +18,7 @@ func TestIngestChildren_considerUnionGetroKeyword(t *testing.T) {
 			"we_work_remotely",
 			"vue_jobs",
 			"golang_cafe",
+			"remoteok",
 		},
 		Queries:        []string{"vue", "golang"},
 		WellfoundRoles: []string{"frontend-engineer"},
@@ -33,6 +34,7 @@ func TestIngestChildren_considerUnionGetroKeyword(t *testing.T) {
 		{SourceID: "we_work_remotely"},
 		{SourceID: "vue_jobs"},
 		{SourceID: "golang_cafe"},
+		{SourceID: "remoteok"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("children = %#v, want %#v", got, want)

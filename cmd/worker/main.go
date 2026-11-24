@@ -21,12 +21,15 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/competitionline"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dezeen"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dou"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/echojobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/ejobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/europeremotely"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/golangcafe"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/himalayas"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/hipo"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/landscapeinstitute"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotehunt"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remoteok"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotifyeurope"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/riba"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/sourceids"
@@ -161,13 +164,13 @@ func main() {
 			ingestRedis = ingest.NewRedisCoordinatorWithTTL(rdb, appCfg.Ingest.LockTTLSeconds, appCfg.Ingest.CooldownTTLSeconds)
 			ingestWatermarks = ingest.NewGormWatermarkStore(getter)
 			bootCtx, bcancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			er, wn, builtinColl, himColl, reColl, wwrColl, wfColl, vjColl, gcColl, bjColl, hipoColl, ejobsColl, dezeenColl, ribaColl, landscapeColl, archgeeColl, archinectColl, competitionlineColl, baunetzColl, bdlaColl, worldArchitectsColl, douColl, considerColls, getroColls, err := bootstrap.MVPCollectors(bootCtx, nil, appCfg.DataDir, appCfg.BuiltinCollector, appCfg.HimalayasCollector, appCfg.Browser, appCfg.EuropeRemotely)
+			collectorSet, err := bootstrap.MVPCollectors(bootCtx, nil, appCfg.DataDir, appCfg.BuiltinCollector, appCfg.HimalayasCollector, appCfg.EchojobsCollector, appCfg.Browser, appCfg.EuropeRemotely)
 			bcancel()
 			if err != nil {
 				log.Error().Err(err).Msg("collectors bootstrap")
 				os.Exit(1)
 			}
-			ingestCollectors = ingestCollectorMap(er, wn, builtinColl, himColl, reColl, wwrColl, wfColl, vjColl, gcColl, bjColl, hipoColl, ejobsColl, dezeenColl, ribaColl, landscapeColl, archgeeColl, archinectColl, competitionlineColl, baunetzColl, bdlaColl, worldArchitectsColl, douColl, considerColls, getroColls)
+			ingestCollectors = ingestCollectorMap(collectorSet)
 			ingestExplicitRefresh = appCfg.Ingest.ExplicitRefresh
 		}
 	}
@@ -228,48 +231,50 @@ func main() {
 }
 
 // ingestCollectorMap keys are the collectors this process built.
-// himalayas is omitted when nil; golang_cafe is omitted when the rod fetcher is nil.
-// considerColls and getroColls are keyed by Name(); a nil collector in either slice is skipped.
-func ingestCollectorMap(
-	er, wn, builtinColl, himColl,
-	reColl, wwrColl, wfColl, vjColl, gcColl, bjColl, hipoColl, ejobsColl, dezeenColl, ribaColl, landscapeColl, archgeeColl, archinectColl, competitionlineColl, baunetzColl, bdlaColl, worldArchitectsColl, douColl collectors.Collector,
-	considerColls, getroColls []collectors.Collector,
-) map[string]collectors.Collector {
+// himalayas is omitted when nil; golang_cafe and echojobs are omitted when the rod fetcher is nil
+// (echojobs also when JOBHOUND_COLLECTOR_ECHOJOBS_DISABLED is set).
+// set.ConsiderBoards and set.GetroBoards are keyed by Name(); a nil collector in either slice is skipped.
+func ingestCollectorMap(set bootstrap.Collectors) map[string]collectors.Collector {
 	m := map[string]collectors.Collector{
-		ingest.NormalizeSourceID(europeremotely.SourceName):     er,
-		ingest.NormalizeSourceID(workingnomads.SourceName):      wn,
-		ingest.NormalizeSourceID(builtin.SourceName):            builtinColl,
-		ingest.NormalizeSourceID(remotifyeurope.SourceName):     reColl,
-		ingest.NormalizeSourceID(weworkremotely.SourceName):     wwrColl,
-		ingest.NormalizeSourceID(wellfound.SourceName):          wfColl,
-		ingest.NormalizeSourceID(vuejobs.SourceName):            vjColl,
-		ingest.NormalizeSourceID(bestjobs.SourceName):           bjColl,
-		ingest.NormalizeSourceID(hipo.SourceName):               hipoColl,
-		ingest.NormalizeSourceID(ejobs.SourceName):              ejobsColl,
-		ingest.NormalizeSourceID(dezeen.SourceName):             dezeenColl,
-		ingest.NormalizeSourceID(riba.SourceName):               ribaColl,
-		ingest.NormalizeSourceID(landscapeinstitute.SourceName): landscapeColl,
-		ingest.NormalizeSourceID(archgee.SourceName):            archgeeColl,
-		ingest.NormalizeSourceID(archinect.SourceName):          archinectColl,
-		ingest.NormalizeSourceID(competitionline.SourceName):    competitionlineColl,
-		ingest.NormalizeSourceID(baunetz.SourceName):            baunetzColl,
-		ingest.NormalizeSourceID(bdla.SourceName):               bdlaColl,
-		ingest.NormalizeSourceID(worldarchitects.SourceName):    worldArchitectsColl,
-		ingest.NormalizeSourceID(dou.SourceName):                douColl,
+		ingest.NormalizeSourceID(europeremotely.SourceName):     set.EuropeRemotely,
+		ingest.NormalizeSourceID(workingnomads.SourceName):      set.WorkingNomads,
+		ingest.NormalizeSourceID(builtin.SourceName):            set.BuiltIn,
+		ingest.NormalizeSourceID(remotifyeurope.SourceName):     set.RemotifyEurope,
+		ingest.NormalizeSourceID(remotehunt.SourceName):         set.RemoteHunt,
+		ingest.NormalizeSourceID(remoteok.SourceName):           set.RemoteOK,
+		ingest.NormalizeSourceID(weworkremotely.SourceName):     set.WeWorkRemotely,
+		ingest.NormalizeSourceID(wellfound.SourceName):          set.Wellfound,
+		ingest.NormalizeSourceID(vuejobs.SourceName):            set.VueJobs,
+		ingest.NormalizeSourceID(bestjobs.SourceName):           set.BestJobs,
+		ingest.NormalizeSourceID(hipo.SourceName):               set.Hipo,
+		ingest.NormalizeSourceID(ejobs.SourceName):              set.Ejobs,
+		ingest.NormalizeSourceID(dezeen.SourceName):             set.Dezeen,
+		ingest.NormalizeSourceID(riba.SourceName):               set.Riba,
+		ingest.NormalizeSourceID(landscapeinstitute.SourceName): set.LandscapeInstitute,
+		ingest.NormalizeSourceID(archgee.SourceName):            set.Archgee,
+		ingest.NormalizeSourceID(archinect.SourceName):          set.Archinect,
+		ingest.NormalizeSourceID(competitionline.SourceName):    set.Competitionline,
+		ingest.NormalizeSourceID(baunetz.SourceName):            set.Baunetz,
+		ingest.NormalizeSourceID(bdla.SourceName):               set.Bdla,
+		ingest.NormalizeSourceID(worldarchitects.SourceName):    set.WorldArchitects,
+		ingest.NormalizeSourceID(dou.SourceName):                set.Dou,
 	}
-	if himColl != nil {
-		m[ingest.NormalizeSourceID(himalayas.SourceName)] = himColl
+	if set.Himalayas != nil {
+		m[ingest.NormalizeSourceID(himalayas.SourceName)] = set.Himalayas
 	}
-	if gcColl != nil {
-		m[ingest.NormalizeSourceID(golangcafe.SourceName)] = gcColl
+	if set.GolangCafe != nil {
+		m[ingest.NormalizeSourceID(golangcafe.SourceName)] = set.GolangCafe
 	}
-	for _, c := range considerColls {
+	if set.Echojobs != nil {
+		m[ingest.NormalizeSourceID(echojobs.SourceName)] = set.Echojobs
+	}
+	for _, c := range set.ConsiderBoards {
 		if c == nil {
 			continue
 		}
 		m[ingest.NormalizeSourceID(c.Name())] = c
 	}
-	for _, c := range getroColls {
+	for _, c := range set.GetroBoards {
 		if c == nil {
 			continue
 		}

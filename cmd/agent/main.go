@@ -17,11 +17,13 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/builtin"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/consider"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dou"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/echojobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/europeremotely"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/getro"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/golangcafe"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/handlers/debughttp"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/himalayas"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotehunt"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotifyeurope"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/vuejobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/wellfound"
@@ -53,49 +55,57 @@ func main() {
 		os.Exit(1)
 	}
 
-	er, wn, builtinColl, himColl, reColl, wwrColl, wfColl, vjColl, gcColl, _, _, _, _, _, _, _, _, _, _, _, _, douColl, considerColls, getroColls, err := bootstrap.MVPCollectors(ctx, nil, appCfg.DataDir, appCfg.BuiltinCollector, appCfg.HimalayasCollector, appCfg.Browser, appCfg.EuropeRemotely)
+	set, err := bootstrap.MVPCollectors(ctx, nil, appCfg.DataDir, appCfg.BuiltinCollector, appCfg.HimalayasCollector, appCfg.EchojobsCollector, appCfg.Browser, appCfg.EuropeRemotely)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
 	var wnConcrete *workingnomads.WorkingNomads
-	if x, ok := wn.(*workingnomads.WorkingNomads); ok {
+	if x, ok := set.WorkingNomads.(*workingnomads.WorkingNomads); ok {
 		wnConcrete = x
 	}
 	var erConcrete *europeremotely.EuropeRemotely
-	if x, ok := er.(*europeremotely.EuropeRemotely); ok {
+	if x, ok := set.EuropeRemotely.(*europeremotely.EuropeRemotely); ok {
 		erConcrete = x
 	}
 	var himConcrete *himalayas.Himalayas
-	if x, ok := himColl.(*himalayas.Himalayas); ok {
+	if x, ok := set.Himalayas.(*himalayas.Himalayas); ok {
 		himConcrete = x
 	}
 	var builtinConcrete *builtin.BuiltIn
-	if x, ok := builtinColl.(*builtin.BuiltIn); ok {
+	if x, ok := set.BuiltIn.(*builtin.BuiltIn); ok {
 		builtinConcrete = x
 	}
 	var reConcrete *remotifyeurope.RemotifyEurope
-	if x, ok := reColl.(*remotifyeurope.RemotifyEurope); ok {
+	if x, ok := set.RemotifyEurope.(*remotifyeurope.RemotifyEurope); ok {
 		reConcrete = x
 	}
 	var wfConcrete *wellfound.Wellfound
-	if x, ok := wfColl.(*wellfound.Wellfound); ok {
+	if x, ok := set.Wellfound.(*wellfound.Wellfound); ok {
 		wfConcrete = x
 	}
 	var vjConcrete *vuejobs.VueJobs
-	if x, ok := vjColl.(*vuejobs.VueJobs); ok {
+	if x, ok := set.VueJobs.(*vuejobs.VueJobs); ok {
 		vjConcrete = x
 	}
 	var gcConcrete *golangcafe.GolangCafe
-	if x, ok := gcColl.(*golangcafe.GolangCafe); ok {
+	if x, ok := set.GolangCafe.(*golangcafe.GolangCafe); ok {
 		gcConcrete = x
 	}
 	var douConcrete *dou.Dou
-	if x, ok := douColl.(*dou.Dou); ok {
+	if x, ok := set.Dou.(*dou.Dou); ok {
 		douConcrete = x
 	}
-	if err := runDebugHTTPServer(log, addr, er, wn, himColl, builtinColl, reColl, wwrColl, wfColl, vjColl, gcColl, douColl, wnConcrete, erConcrete, himConcrete, builtinConcrete, reConcrete, wfConcrete, vjConcrete, gcConcrete, douConcrete, considerBoardsBySourceID(considerColls), getroBoardsBySourceID(getroColls)); err != nil {
+	var rhConcrete *remotehunt.RemoteHunt
+	if x, ok := set.RemoteHunt.(*remotehunt.RemoteHunt); ok {
+		rhConcrete = x
+	}
+	var ejConcrete *echojobs.Echojobs
+	if x, ok := set.Echojobs.(*echojobs.Echojobs); ok {
+		ejConcrete = x
+	}
+	if err := runDebugHTTPServer(log, addr, set.EuropeRemotely, set.WorkingNomads, set.Himalayas, set.BuiltIn, set.RemotifyEurope, set.WeWorkRemotely, set.Wellfound, set.VueJobs, set.GolangCafe, set.Dou, set.RemoteHunt, set.RemoteOK, wnConcrete, erConcrete, himConcrete, builtinConcrete, reConcrete, wfConcrete, vjConcrete, gcConcrete, douConcrete, rhConcrete, set.Echojobs, ejConcrete, considerBoardsBySourceID(set.ConsiderBoards), getroBoardsBySourceID(set.GetroBoards)); err != nil {
 		log.Error().Err(err).Msg("debug http")
 		os.Exit(1)
 	}
@@ -129,6 +139,7 @@ func runDebugHTTPServer(
 	log zerolog.Logger, addr string,
 	europeRemotely, workingNomads, himColl, builtinColl collectors.Collector,
 	remotifyEurope, weWorkRemotely, wellfoundColl, vueJobs, golangCafe, douUA collectors.Collector,
+	remotehuntColl, remoteOKColl collectors.Collector,
 	workingNomadsConcrete *workingnomads.WorkingNomads,
 	europeRemotelyConcrete *europeremotely.EuropeRemotely,
 	himalayasConcrete *himalayas.Himalayas,
@@ -138,6 +149,9 @@ func runDebugHTTPServer(
 	vueJobsConcrete *vuejobs.VueJobs,
 	golangCafeConcrete *golangcafe.GolangCafe,
 	douUAConcrete *dou.Dou,
+	remotehuntConcrete *remotehunt.RemoteHunt,
+	echojobsColl collectors.Collector,
+	echojobsConcrete *echojobs.Echojobs,
 	considerBoards map[string]*consider.Board,
 	getroBoards map[string]*getro.Board,
 ) error {
@@ -146,9 +160,12 @@ func runDebugHTTPServer(
 		Handler: debughttp.NewHTTPHandler(
 			europeRemotely, workingNomads, himColl, builtinColl,
 			remotifyEurope, weWorkRemotely, wellfoundColl, vueJobs, golangCafe, douUA,
+			remotehuntColl, remoteOKColl, echojobsColl,
 			workingNomadsConcrete, europeRemotelyConcrete, himalayasConcrete, builtinConcrete,
 			remotifyEuropeConcrete, wellfoundConcrete, vueJobsConcrete, golangCafeConcrete,
 			douUAConcrete,
+			remotehuntConcrete,
+			echojobsConcrete,
 			log,
 			considerBoards,
 			getroBoards,
@@ -169,6 +186,9 @@ func runDebugHTTPServer(
 		Str("route_working_nomads", debughttp.PathWorkingNomads).
 		Str("route_himalayas", debughttp.PathHimalayas).
 		Str("route_builtin", debughttp.PathBuiltin).
+		Str("route_remotehunt", debughttp.PathRemotehunt).
+		Str("route_remoteok", debughttp.PathRemoteOK).
+		Str("route_echojobs", debughttp.PathEchojobs).
 		Msg("debug http listening")
 
 	quit := make(chan os.Signal, 1)

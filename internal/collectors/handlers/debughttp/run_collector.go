@@ -11,9 +11,11 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/builtin"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dou"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/echojobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/europeremotely"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/golangcafe"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/himalayas"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotehunt"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotifyeurope"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/vuejobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/wellfound"
@@ -37,6 +39,8 @@ func runCollectorDebug(
 	vueJobsConcrete *vuejobs.VueJobs,
 	golangCafeConcrete *golangcafe.GolangCafe,
 	douUAConcrete *dou.Dou,
+	remotehuntConcrete *remotehunt.RemoteHunt,
+	echojobsConcrete *echojobs.Echojobs,
 ) {
 	if coll == nil {
 		logH.Error().Msg("collector not configured")
@@ -83,6 +87,8 @@ func runCollectorDebug(
 	isVueJobs := coll.Name() == vuejobs.SourceName && vueJobsConcrete != nil
 	isGolangCafe := coll.Name() == golangcafe.SourceName && golangCafeConcrete != nil
 	isDouUA := coll.Name() == dou.SourceName && douUAConcrete != nil
+	isRemotehunt := coll.Name() == remotehunt.SourceName && remotehuntConcrete != nil
+	isEchojobs := coll.Name() == echojobs.SourceName && echojobsConcrete != nil
 	switch {
 	case isWN:
 		c := *wnConcrete
@@ -186,6 +192,36 @@ func runCollectorDebug(
 			jobs, fetchErr = c.FetchWithQuery(ctx, slotQ)
 		}
 		upstreamFetched = len(jobs)
+	case isEchojobs:
+		// q is the lane slug; limit becomes the per-lane detail cap, so nothing is fetched and thrown away.
+		c := *echojobsConcrete
+		if limit > 0 {
+			c.MaxDetails = limit
+		} else {
+			c.MaxDetails = -1
+		}
+		slotQ := ""
+		if req.Q != nil {
+			slotQ = strings.TrimSpace(*req.Q)
+		}
+		if slotQ == "" {
+			jobs, fetchErr = c.Fetch(ctx)
+		} else {
+			jobs, fetchErr = c.FetchWithQuery(ctx, slotQ)
+		}
+		upstreamFetched = len(jobs)
+	case isRemotehunt:
+		// q is the lane slug; remotehunt has no job cap, so limit truncates here.
+		c := *remotehuntConcrete
+		slotQ := ""
+		if req.Q != nil {
+			slotQ = strings.TrimSpace(*req.Q)
+		}
+		jobs, fetchErr = c.FetchWithQuery(ctx, slotQ)
+		upstreamFetched = len(jobs)
+		if limit > 0 && len(jobs) > limit {
+			jobs = jobs[:limit]
+		}
 	default:
 		jobs, fetchErr = coll.Fetch(ctx)
 		upstreamFetched = len(jobs)
@@ -210,7 +246,7 @@ func runCollectorDebug(
 		Collector: coll.Name(),
 		Count:     len(jobs),
 	}
-	if !isWN && !isER && !isHim && !isBuiltin && !isRemotify && !isWellfound && !isVueJobs && !isGolangCafe && !isDouUA && upstreamFetched > len(jobs) {
+	if !isWN && !isER && !isHim && !isBuiltin && !isRemotify && !isWellfound && !isVueJobs && !isGolangCafe && !isDouUA && !isEchojobs && upstreamFetched > len(jobs) {
 		resp.UpstreamFetched = upstreamFetched
 	}
 

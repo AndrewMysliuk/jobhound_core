@@ -23,6 +23,7 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/consider"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dezeen"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dou"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/echojobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/ejobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/europeremotely"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/getro"
@@ -30,6 +31,8 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/himalayas"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/hipo"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/landscapeinstitute"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotehunt"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remoteok"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotifyeurope"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/riba"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/utils"
@@ -41,7 +44,43 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/config"
 )
 
-// MVPCollectors returns Europe Remotely, Working Nomads, Built In, and optionally Himalayas as separate collectors.
+// Collectors is the set of MVP collectors built by MVPCollectors.
+// A nil field means that source is not available in this process:
+// Himalayas is nil when its config disables it, GolangCafe and Echojobs when no rod fetcher
+// was built (Echojobs also when its config disables it).
+type Collectors struct {
+	EuropeRemotely     collectors.Collector
+	WorkingNomads      collectors.Collector
+	BuiltIn            collectors.Collector
+	Himalayas          collectors.Collector
+	RemotifyEurope     collectors.Collector
+	RemoteHunt         collectors.Collector
+	RemoteOK           collectors.Collector
+	WeWorkRemotely     collectors.Collector
+	Wellfound          collectors.Collector
+	VueJobs            collectors.Collector
+	GolangCafe         collectors.Collector
+	Echojobs           collectors.Collector
+	BestJobs           collectors.Collector
+	Hipo               collectors.Collector
+	Ejobs              collectors.Collector
+	Dezeen             collectors.Collector
+	Riba               collectors.Collector
+	LandscapeInstitute collectors.Collector
+	Archgee            collectors.Collector
+	Archinect          collectors.Collector
+	Competitionline    collectors.Collector
+	Baunetz            collectors.Collector
+	Bdla               collectors.Collector
+	WorldArchitects    collectors.Collector
+	Dou                collectors.Collector
+
+	// ConsiderBoards and GetroBoards hold one collector per Tenants() row.
+	ConsiderBoards []collectors.Collector
+	GetroBoards    []collectors.Collector
+}
+
+// MVPCollectors builds the MVP collectors and returns them in a Collectors struct, one field per source
 // (shared HTTP client without jar).
 // Use for debug HTTP per-source routes or tests.
 // httpClient may be nil (defaults from collectors/utils). dataDir is JOBHOUND_DATA_DIR semantics:
@@ -49,21 +88,22 @@ import (
 // himCfg: when Disabled, himalayas is nil.
 // builtinCfg from config.Load().BuiltinCollector (JOBHOUND_COLLECTOR_BUILTIN_*).
 // browserCfg from config.Load().Browser (JOBHOUND_BROWSER_*); Enabled defaults true unless JOBHOUND_BROWSER_ENABLED=0.
-// When Enabled and builtinCfg.UseBrowserForHTML, a rod-backed fetcher is shared by Built In and Golang Cafe.
-// considerBoards and getroBoards are one collector per Tenants() row, sharing httpClient and the country resolver.
-func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string, builtinCfg config.BuiltinCollectorConfig, himCfg config.HimalayasCollectorConfig, browserCfg config.BrowserConfig, erCfg config.EuropeRemotelyConfig) (europeRemotely, workingNomads, builtIn, himal, remotifyEurope, weWorkRemotely, wellfoundColl, vueJobs, golangCafe, bestJobs, hipoColl, ejobsColl, dezeenColl, ribaColl, landscapeColl, archgeeColl, archinectColl, competitionlineColl, baunetzColl, bdlaColl, worldArchitectsColl, douUA collectors.Collector, considerBoards, getroBoards []collectors.Collector, err error) {
+// When Enabled and builtinCfg.UseBrowserForHTML, a rod-backed fetcher is shared by Built In, Golang Cafe and echojobs.
+// echoCfg from config.Load().EchojobsCollector (JOBHOUND_COLLECTOR_ECHOJOBS_*); when Disabled or the rod fetcher is nil, echojobs is nil.
+// Collectors.ConsiderBoards and Collectors.GetroBoards are one collector per Tenants() row, sharing httpClient and the country resolver.
+func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string, builtinCfg config.BuiltinCollectorConfig, himCfg config.HimalayasCollectorConfig, echoCfg config.EchojobsCollectorConfig, browserCfg config.BrowserConfig, erCfg config.EuropeRemotelyConfig) (Collectors, error) {
 	if httpClient == nil {
 		httpClient = utils.NewHTTPClient()
 	}
 	cr, err := loadCountryResolver(dataDir)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, err
+		return Collectors{}, err
 	}
 	erHTTP := httpClient
 	if proxy := strings.TrimSpace(erCfg.ProxyURL); proxy != "" {
 		c, perr := utils.HTTPClientWithProxy(httpClient, proxy)
 		if perr != nil {
-			return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("collectors bootstrap: europe remotely proxy: %w", perr)
+			return Collectors{}, fmt.Errorf("collectors bootstrap: europe remotely proxy: %w", perr)
 		}
 		erHTTP = c
 	}
@@ -73,7 +113,7 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 	}
 	siteBase, err := europeremotely.DefaultSiteBase()
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, err
+		return Collectors{}, err
 	}
 	feedForm := url.Values{
 		"action":  {"erj_ajax_search"},
@@ -103,7 +143,7 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 			NoSandbox:   browserCfg.NoSandbox,
 		})
 		if ferr != nil {
-			return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("collectors bootstrap: browser fetcher: %w", ferr)
+			return Collectors{}, fmt.Errorf("collectors bootstrap: browser fetcher: %w", ferr)
 		}
 		rodFetch = f
 	}
@@ -132,12 +172,24 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 		}
 	}
 	re := &remotifyeurope.RemotifyEurope{HTTPClient: httpClient, Countries: cr}
+	rh := &remotehunt.RemoteHunt{HTTPClient: httpClient, Countries: cr}
+	ro := &remoteok.RemoteOK{HTTPClient: httpClient, Countries: cr}
 	wwr := &weworkremotely.WeWorkRemotely{HTTPClient: httpClient, Countries: cr}
 	wf := &wellfound.Wellfound{HTTPClient: httpClient, Countries: cr}
 	vj := &vuejobs.VueJobs{HTTPClient: httpClient}
 	var gc collectors.Collector
 	if htmlFetch != nil {
 		gc = &golangcafe.GolangCafe{HTMLDocumentFetcher: htmlFetch, Countries: cr}
+	}
+	var ec collectors.Collector
+	if htmlFetch != nil && !echoCfg.Disabled {
+		ec = &echojobs.Echojobs{
+			HTMLDocumentFetcher: htmlFetch,
+			Countries:           cr,
+			InterRequestDelay:   echoCfg.InterRequestDelay,
+			MaxDetails:          echoCfg.MaxDetails,
+			AllowCountries:      echojobs.DefaultAllowCountries(),
+		}
 	}
 	considerRows := consider.Tenants()
 	considerColls := make([]collectors.Collector, 0, len(considerRows))
@@ -175,7 +227,35 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 		dz.Fetcher = rodFetch
 		wa.Fetcher = rodFetch
 	}
-	return er, wn, builtinColl, him, re, wwr, wf, vj, gc, bj, hp, ej, dz, rb, li, ag, an, cl, bn, bd, wa, douColl, considerColls, getroColls, nil
+	return Collectors{
+		EuropeRemotely:     er,
+		WorkingNomads:      wn,
+		BuiltIn:            builtinColl,
+		Himalayas:          him,
+		RemotifyEurope:     re,
+		RemoteHunt:         rh,
+		RemoteOK:           ro,
+		WeWorkRemotely:     wwr,
+		Wellfound:          wf,
+		VueJobs:            vj,
+		GolangCafe:         gc,
+		Echojobs:           ec,
+		BestJobs:           bj,
+		Hipo:               hp,
+		Ejobs:              ej,
+		Dezeen:             dz,
+		Riba:               rb,
+		LandscapeInstitute: li,
+		Archgee:            ag,
+		Archinect:          an,
+		Competitionline:    cl,
+		Baunetz:            bn,
+		Bdla:               bd,
+		WorldArchitects:    wa,
+		Dou:                douColl,
+		ConsiderBoards:     considerColls,
+		GetroBoards:        getroColls,
+	}, nil
 }
 
 func loadCountryResolver(dataDir string) (*utils.CountryResolver, error) {

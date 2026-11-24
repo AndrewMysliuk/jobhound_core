@@ -8,10 +8,12 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/builtin"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/consider"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dou"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/echojobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/europeremotely"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/getro"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/golangcafe"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/himalayas"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotehunt"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotifyeurope"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/vuejobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/wellfound"
@@ -35,6 +37,14 @@ const PathBuiltin = "POST /debug/collectors/builtin"
 // PathRemotifyEurope is the registered method+path for the Remotify Europe debug fetch.
 const PathRemotifyEurope = "POST /debug/collectors/remotify_europe"
 
+// PathRemotehunt is the registered method+path for the remotehunt debug fetch.
+// The POST body "q" is the lane slug (e.g. "jobs/remote-golang-developer").
+const PathRemotehunt = "POST /debug/collectors/remotehunt"
+
+// PathRemoteOK is the registered method+path for the Remote OK debug fetch.
+// The source is one GET with no query axis, so the POST body "q" is ignored.
+const PathRemoteOK = "POST /debug/collectors/remoteok"
+
 // PathWeWorkRemotely is the registered method+path for the We Work Remotely debug fetch.
 const PathWeWorkRemotely = "POST /debug/collectors/we_work_remotely"
 
@@ -46,6 +56,10 @@ const PathVueJobs = "POST /debug/collectors/vue_jobs"
 
 // PathGolangCafe is the registered method+path for the Golang Cafe debug fetch.
 const PathGolangCafe = "POST /debug/collectors/golang_cafe"
+
+// PathEchojobs is the registered method+path for the echojobs debug fetch.
+// The POST body "q" is the lane slug (e.g. "vue-jobs"); "limit" caps detail loads per lane.
+const PathEchojobs = "POST /debug/collectors/echojobs"
 
 // PathConsider is the registered method+path for the Consider debug fetch.
 const PathConsider = "POST /debug/collectors/consider"
@@ -67,19 +81,24 @@ type HTTPHandler struct {
 	himalayas              collectors.Collector
 	builtin                collectors.Collector
 	remotifyEurope         collectors.Collector
+	remotehunt             collectors.Collector
+	remoteOK               collectors.Collector
 	weWorkRemotely         collectors.Collector
 	wellfound              collectors.Collector
 	vueJobs                collectors.Collector
 	golangCafe             collectors.Collector
+	echojobs               collectors.Collector
 	douUA                  collectors.Collector
 	workingNomadsConcrete  *workingnomads.WorkingNomads
 	europeRemotelyConcrete *europeremotely.EuropeRemotely
 	himalayasConcrete      *himalayas.Himalayas
 	builtinConcrete        *builtin.BuiltIn
 	remotifyEuropeConcrete *remotifyeurope.RemotifyEurope
+	remotehuntConcrete     *remotehunt.RemoteHunt
 	wellfoundConcrete      *wellfound.Wellfound
 	vueJobsConcrete        *vuejobs.VueJobs
 	golangCafeConcrete     *golangcafe.GolangCafe
+	echojobsConcrete       *echojobs.Echojobs
 	douUAConcrete          *dou.Dou
 	considerBoards         map[string]*consider.Board
 	getroBoards            map[string]*getro.Board
@@ -88,10 +107,13 @@ type HTTPHandler struct {
 // NewHTTPHandler returns a handler with GET /health and POST /debug/collectors/* registered.
 // europeRemotely, workingNomads, and builtin must not be nil; himalayas may be nil (route returns 500).
 // Concrete types may be nil (tests); when set, POST bodies can override per-source settings without mutating bootstrap.
+// remotehuntColl, remoteOKColl and echojobsColl may be nil (their routes then return 500);
+// echojobs is nil when no rod fetcher was built or JOBHOUND_COLLECTOR_ECHOJOBS_DISABLED is set.
 // considerBoards and getroBoards may be nil; this constructor does not build boards. log is the binary root logger (e.g. from logging.NewRoot); use zerolog.Nop() in tests.
 func NewHTTPHandler(
 	europeRemotely, workingNomads, himalayasColl, builtinColl collectors.Collector,
 	remotifyEuropeColl, weWorkRemotelyColl, wellfoundColl, vueJobsColl, golangCafeColl, douUAColl collectors.Collector,
+	remotehuntColl, remoteOKColl, echojobsColl collectors.Collector,
 	workingNomadsConcrete *workingnomads.WorkingNomads,
 	europeRemotelyConcrete *europeremotely.EuropeRemotely,
 	himalayasConcrete *himalayas.Himalayas,
@@ -101,6 +123,8 @@ func NewHTTPHandler(
 	vueJobsConcrete *vuejobs.VueJobs,
 	golangCafeConcrete *golangcafe.GolangCafe,
 	douUAConcrete *dou.Dou,
+	remotehuntConcrete *remotehunt.RemoteHunt,
+	echojobsConcrete *echojobs.Echojobs,
 	log zerolog.Logger,
 	considerBoards map[string]*consider.Board,
 	getroBoards map[string]*getro.Board,
@@ -113,19 +137,24 @@ func NewHTTPHandler(
 		himalayas:              himalayasColl,
 		builtin:                builtinColl,
 		remotifyEurope:         remotifyEuropeColl,
+		remotehunt:             remotehuntColl,
+		remoteOK:               remoteOKColl,
 		weWorkRemotely:         weWorkRemotelyColl,
 		wellfound:              wellfoundColl,
 		vueJobs:                vueJobsColl,
 		golangCafe:             golangCafeColl,
+		echojobs:               echojobsColl,
 		douUA:                  douUAColl,
 		workingNomadsConcrete:  workingNomadsConcrete,
 		europeRemotelyConcrete: europeRemotelyConcrete,
 		himalayasConcrete:      himalayasConcrete,
 		builtinConcrete:        builtinConcrete,
 		remotifyEuropeConcrete: remotifyEuropeConcrete,
+		remotehuntConcrete:     remotehuntConcrete,
 		wellfoundConcrete:      wellfoundConcrete,
 		vueJobsConcrete:        vueJobsConcrete,
 		golangCafeConcrete:     golangCafeConcrete,
+		echojobsConcrete:       echojobsConcrete,
 		douUAConcrete:          douUAConcrete,
 		considerBoards:         considerBoards,
 		getroBoards:            getroBoards,
@@ -142,10 +171,13 @@ func (h *HTTPHandler) registerRoutes() {
 	h.mux.HandleFunc(PathHimalayas, h.postHimalayas)
 	h.mux.HandleFunc(PathBuiltin, h.postBuiltin)
 	h.mux.HandleFunc(PathRemotifyEurope, h.postRemotifyEurope)
+	h.mux.HandleFunc(PathRemotehunt, h.postRemotehunt)
+	h.mux.HandleFunc(PathRemoteOK, h.postRemoteOK)
 	h.mux.HandleFunc(PathWeWorkRemotely, h.postWeWorkRemotely)
 	h.mux.HandleFunc(PathWellfound, h.postWellfound)
 	h.mux.HandleFunc(PathVueJobs, h.postVueJobs)
 	h.mux.HandleFunc(PathGolangCafe, h.postGolangCafe)
+	h.mux.HandleFunc(PathEchojobs, h.postEchojobs)
 	h.mux.HandleFunc(PathConsider, h.postConsider)
 	h.mux.HandleFunc(PathGetro, h.postGetro)
 	h.mux.HandleFunc(PathDouUA, h.postDouUA)

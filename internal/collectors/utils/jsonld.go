@@ -17,9 +17,14 @@ type JobPostingWire struct {
 	Description                   string          `json:"description"`
 	DatePosted                    string          `json:"datePosted"`
 	JobLocationType               string          `json:"jobLocationType"`
+	EmploymentType                json.RawMessage `json:"employmentType"`
 	HiringOrg                     json.RawMessage `json:"hiringOrganization"`
 	ApplicantLocationRequirements json.RawMessage `json:"applicantLocationRequirements"`
 	JobLocation                   json.RawMessage `json:"jobLocation"`
+	// Skills is a free-form value: boards emit a comma string ("Python, Vue.js") or an array.
+	Skills json.RawMessage `json:"skills"`
+	// BaseSalary is a MonetaryAmount block when the board publishes a band; often absent.
+	BaseSalary json.RawMessage `json:"baseSalary"`
 }
 
 // LocationStringsFromJSONLD collects country and region names from a JSON-LD location value.

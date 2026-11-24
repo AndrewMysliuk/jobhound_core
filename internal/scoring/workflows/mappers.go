@@ -13,6 +13,7 @@ const (
 	sourceWeWorkRemotely = "we_work_remotely"
 	sourceVueJobs        = "vue_jobs"
 	sourceGolangCafe     = "golang_cafe"
+	sourceRemoteOK       = "remoteok"
 	considerSourcePrefix = "consider_"
 	catalogChildSlug     = "catalog"
 )
@@ -121,7 +122,7 @@ func IngestChildWorkflowID(in ingestschema.IngestSourceInput) string {
 
 func catalogSource(id string) bool {
 	switch id {
-	case sourceWeWorkRemotely, sourceVueJobs, sourceGolangCafe:
+	case sourceWeWorkRemotely, sourceVueJobs, sourceGolangCafe, sourceRemoteOK:
 		return true
 	default:
 		return false

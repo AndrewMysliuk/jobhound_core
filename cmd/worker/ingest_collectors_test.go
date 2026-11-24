@@ -10,11 +10,13 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/baunetz"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/bdla"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/bestjobs"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/bootstrap"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/builtin"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/competitionline"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/consider"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dezeen"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dou"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/echojobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/ejobs"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/europeremotely"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/getro"
@@ -22,6 +24,8 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/himalayas"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/hipo"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/landscapeinstitute"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotehunt"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remoteok"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/remotifyeurope"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/riba"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/vuejobs"
@@ -42,28 +46,33 @@ func (s stubCollector) Name() string { return s.name }
 func (s stubCollector) Fetch(context.Context) ([]schema.Job, error) { return nil, nil }
 
 func TestIngestCollectorMap_keys(t *testing.T) {
-	er := stubCollector{name: europeremotely.SourceName}
-	wn := stubCollector{name: workingnomads.SourceName}
-	bi := stubCollector{name: builtin.SourceName}
-	him := stubCollector{name: himalayas.SourceName}
-	re := stubCollector{name: remotifyeurope.SourceName}
-	wwr := stubCollector{name: weworkremotely.SourceName}
-	wf := stubCollector{name: wellfound.SourceName}
-	vj := stubCollector{name: vuejobs.SourceName}
-	gc := stubCollector{name: golangcafe.SourceName}
-	bj := stubCollector{name: bestjobs.SourceName}
-	hp := stubCollector{name: hipo.SourceName}
-	ej := stubCollector{name: ejobs.SourceName}
-	dz := stubCollector{name: dezeen.SourceName}
-	rb := stubCollector{name: riba.SourceName}
-	li := stubCollector{name: landscapeinstitute.SourceName}
-	ag := stubCollector{name: archgee.SourceName}
-	an := stubCollector{name: archinect.SourceName}
-	cl := stubCollector{name: competitionline.SourceName}
-	bn := stubCollector{name: baunetz.SourceName}
-	bd := stubCollector{name: bdla.SourceName}
-	wa := stubCollector{name: worldarchitects.SourceName}
-	du := stubCollector{name: dou.SourceName}
+	full := bootstrap.Collectors{
+		EuropeRemotely:     stubCollector{name: europeremotely.SourceName},
+		WorkingNomads:      stubCollector{name: workingnomads.SourceName},
+		BuiltIn:            stubCollector{name: builtin.SourceName},
+		Himalayas:          stubCollector{name: himalayas.SourceName},
+		RemotifyEurope:     stubCollector{name: remotifyeurope.SourceName},
+		WeWorkRemotely:     stubCollector{name: weworkremotely.SourceName},
+		Wellfound:          stubCollector{name: wellfound.SourceName},
+		VueJobs:            stubCollector{name: vuejobs.SourceName},
+		GolangCafe:         stubCollector{name: golangcafe.SourceName},
+		BestJobs:           stubCollector{name: bestjobs.SourceName},
+		Hipo:               stubCollector{name: hipo.SourceName},
+		Ejobs:              stubCollector{name: ejobs.SourceName},
+		Dezeen:             stubCollector{name: dezeen.SourceName},
+		Riba:               stubCollector{name: riba.SourceName},
+		LandscapeInstitute: stubCollector{name: landscapeinstitute.SourceName},
+		Archgee:            stubCollector{name: archgee.SourceName},
+		Archinect:          stubCollector{name: archinect.SourceName},
+		Competitionline:    stubCollector{name: competitionline.SourceName},
+		Baunetz:            stubCollector{name: baunetz.SourceName},
+		Bdla:               stubCollector{name: bdla.SourceName},
+		WorldArchitects:    stubCollector{name: worldarchitects.SourceName},
+		Dou:                stubCollector{name: dou.SourceName},
+		RemoteHunt:         stubCollector{name: remotehunt.SourceName},
+		RemoteOK:           stubCollector{name: remoteok.SourceName},
+		Echojobs:           stubCollector{name: echojobs.SourceName},
+	}
 
 	want := []string{
 		ingest.NormalizeSourceID(europeremotely.SourceName),
@@ -71,10 +80,13 @@ func TestIngestCollectorMap_keys(t *testing.T) {
 		ingest.NormalizeSourceID(builtin.SourceName),
 		ingest.NormalizeSourceID(himalayas.SourceName),
 		ingest.NormalizeSourceID(remotifyeurope.SourceName),
+		ingest.NormalizeSourceID(remotehunt.SourceName),
+		ingest.NormalizeSourceID(remoteok.SourceName),
 		ingest.NormalizeSourceID(weworkremotely.SourceName),
 		ingest.NormalizeSourceID(wellfound.SourceName),
 		ingest.NormalizeSourceID(vuejobs.SourceName),
 		ingest.NormalizeSourceID(golangcafe.SourceName),
+		ingest.NormalizeSourceID(echojobs.SourceName),
 		ingest.NormalizeSourceID(bestjobs.SourceName),
 		ingest.NormalizeSourceID(hipo.SourceName),
 		ingest.NormalizeSourceID(ejobs.SourceName),
@@ -91,7 +103,10 @@ func TestIngestCollectorMap_keys(t *testing.T) {
 	}
 	portfolio := portfolioCollectors()
 	want = append(want, portfolio.ids...)
-	m := ingestCollectorMap(er, wn, bi, him, re, wwr, wf, vj, gc, bj, hp, ej, dz, rb, li, ag, an, cl, bn, bd, wa, du, portfolio.consider, portfolio.getro)
+	withPortfolio := full
+	withPortfolio.ConsiderBoards = portfolio.consider
+	withPortfolio.GetroBoards = portfolio.getro
+	m := ingestCollectorMap(withPortfolio)
 	if len(m) != len(want) {
 		t.Fatalf("worker map len=%d want %d", len(m), len(want))
 	}
@@ -106,14 +121,16 @@ func TestIngestCollectorMap_keys(t *testing.T) {
 		}
 	}
 
-	absent := ingestCollectorMap(er, wn, bi, him, re, wwr, wf, vj, gc, bj, hp, ej, dz, rb, li, ag, an, cl, bn, bd, wa, du, nil, nil)
+	absent := ingestCollectorMap(full)
 	for _, id := range portfolio.ids {
 		if _, ok := absent[id]; ok {
 			t.Fatalf("worker map has %q when portfolio slices are nil", id)
 		}
 	}
 
-	noHim := ingestCollectorMap(er, wn, bi, nil, re, wwr, wf, vj, gc, bj, hp, ej, dz, rb, li, ag, an, cl, bn, bd, wa, du, nil, nil)
+	withoutHim := full
+	withoutHim.Himalayas = nil
+	noHim := ingestCollectorMap(withoutHim)
 	if _, ok := noHim[ingest.NormalizeSourceID(himalayas.SourceName)]; ok {
 		t.Fatal("himalayas present when collector is nil")
 	}
@@ -121,7 +138,19 @@ func TestIngestCollectorMap_keys(t *testing.T) {
 		t.Fatal("golang_cafe missing when rod fetcher collector is set")
 	}
 
-	noCafe := ingestCollectorMap(er, wn, bi, him, re, wwr, wf, vj, nil, bj, hp, ej, dz, rb, li, ag, an, cl, bn, bd, wa, du, nil, nil)
+	withoutEcho := full
+	withoutEcho.Echojobs = nil
+	noEcho := ingestCollectorMap(withoutEcho)
+	if _, ok := noEcho[ingest.NormalizeSourceID(echojobs.SourceName)]; ok {
+		t.Fatal("echojobs present when collector is nil")
+	}
+	if _, ok := noEcho[ingest.NormalizeSourceID(golangcafe.SourceName)]; !ok {
+		t.Fatal("golang_cafe missing when rod fetcher collector is set")
+	}
+
+	withoutCafe := full
+	withoutCafe.GolangCafe = nil
+	noCafe := ingestCollectorMap(withoutCafe)
 	if _, ok := noCafe[ingest.NormalizeSourceID(golangcafe.SourceName)]; ok {
 		t.Fatal("golang_cafe present when rod fetcher is nil")
 	}
