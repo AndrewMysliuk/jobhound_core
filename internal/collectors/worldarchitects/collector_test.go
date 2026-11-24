@@ -14,8 +14,26 @@ import (
 	domainutils "github.com/andrewmysliuk/jobhound_core/internal/domain/utils"
 )
 
+// listCardPosted returns a UTC instant daysAgo days before today.
+// Fetch drops list cards older than scoringschema.PostedAtRejectDays, so a fixed calendar
+// date in a fixture would silently age out of the window and empty the whole page.
+func listCardPosted(daysAgo, hour, minute int) time.Time {
+	y, m, d := time.Now().UTC().AddDate(0, 0, -daysAgo).Date()
+	return time.Date(y, m, d, hour, minute, 0, 0, time.UTC)
+}
+
+// listCardTime renders one <time> element the way the board does.
+func listCardTime(at time.Time) string {
+	return fmt.Sprintf(`<time datetime="%s">%s</time>`,
+		at.Format("1/2/06, 3:04 PM"), at.Format("2. January"))
+}
+
 func TestFetch_catalogStopsOnRepeatedSlugs(t *testing.T) {
 	var urls []string
+	alphaPosted := listCardPosted(3, 9, 41)
+	gammaPosted := listCardPosted(5, 13, 28)
+	listPage1 := fmt.Sprintf(listPage1Tmpl, listCardTime(alphaPosted))
+	listPage2 := fmt.Sprintf(listPage2Tmpl, listCardTime(gammaPosted), listCardTime(alphaPosted))
 	c := &WorldArchitects{Fetcher: &fakeFetcher{
 		urls: &urls,
 		pages: map[string]string{
@@ -58,7 +76,7 @@ func TestFetch_catalogStopsOnRepeatedSlugs(t *testing.T) {
 	require.Empty(t, named.Location.Type)
 	require.Equal(t, []string{"CH"}, named.Location.Countries)
 	require.Equal(t, "Zürich", named.Location.Raw)
-	require.Equal(t, time.Date(2026, 10, 14, 9, 41, 0, 0, time.UTC), named.PostedAt)
+	require.Equal(t, alphaPosted, named.PostedAt)
 	require.Equal(t, domainutils.StableJobID(named.CompanyKey, named.Title), named.ID)
 	require.NotContains(t, named.ID, named.URL)
 	require.NotContains(t, named.Description, "Building of the Week")
@@ -88,7 +106,7 @@ func TestFetch_catalogStopsOnRepeatedSlugs(t *testing.T) {
 	require.Empty(t, german.SalaryRaw)
 	require.Empty(t, german.ApplyURL)
 	require.Empty(t, german.Location.Type)
-	require.Equal(t, time.Date(2026, 10, 12, 13, 28, 0, 0, time.UTC), german.PostedAt)
+	require.Equal(t, gammaPosted, german.PostedAt)
 	require.NotContains(t, german.ID, german.URL)
 	require.NotContains(t, german.ID, "IGNORE")
 }
@@ -160,7 +178,7 @@ func queryHasFold(u *url.URL, key string) bool {
 	return false
 }
 
-const listPage1 = `
+const listPage1Tmpl = `
 <form action="/en/jobs" method="post"><input name="term" value="arhitect"></form>
 <a href="/en/jobs?term=arhitect">search</a>
 <div class="well well-shadow row">
@@ -176,7 +194,7 @@ const listPage1 = `
     <dd><a href="/en/ffbk">ffbk Architekten AG</a></dd>
   </dl>
   <address>Zürich, Switzerland</address>
-  <time datetime="10/14/26, 9:41 AM">14. October</time>
+  %s
 </li>
 <li class="row">
   <dl>
@@ -192,14 +210,14 @@ const listPage1 = `
 </div>
 `
 
-const listPage2 = `
+const listPage2Tmpl = `
 <li class="row">
   <a href="/en/jobs/gamma">Bauleiter</a>
-  <time datetime="10/12/26, 1:28 PM">12. October</time>
+  %s
 </li>
 <li class="row">
   <a href="/en/jobs/alpha">dup</a>
-  <time datetime="10/14/26, 9:41 AM">14. October</time>
+  %s
 </li>
 <a href="/en/jobs?page=4">4</a>
 `

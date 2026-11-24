@@ -138,15 +138,24 @@ func TestFetchWithQuery_stopsAtPagina10(t *testing.T) {
 	require.Equal(t, siteOrigin+"/locuri-de-munca/remote/urbanist/pagina10", lists[19])
 }
 
+// listPosted returns midnight UTC daysAgo days before today. fetchBase drops list jobs older
+// than scoringschema.PostedAtRejectDays, so a fixed calendar date in a fixture would silently
+// age out of the window and empty the page.
+func listPosted(daysAgo int) time.Time {
+	y, m, d := time.Now().UTC().AddDate(0, 0, -daysAgo).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
 func TestFetchWithQuery_readsNuxtList(t *testing.T) {
 	keyword := siteOrigin + "/locuri-de-munca/arhitect"
 	remote := siteOrigin + "/locuri-de-munca/remote/arhitect"
 	studio := siteOrigin + "/user/locuri-de-munca/arhitect-stagiar/1990585"
+	posted := listPosted(3)
 	pages := map[string]browserfetch.NavigatedDocument{
 		keyword: {
 			FinalURL: keyword,
 			HTML: nuxtListHTML([]nuxtJob{
-				{id: 1990585, title: "Arhitect stagiar", slug: "arhitect-stagiar", company: "Studio", salary: "3000 - 5000 RON", address: "Sibiu, România", posted: "2026-10-13"},
+				{id: 1990585, title: "Arhitect stagiar", slug: "arhitect-stagiar", company: "Studio", salary: "3000 - 5000 RON", address: "Sibiu, România", posted: posted.Format("2006-01-02")},
 				{id: 1990736, title: "ARHITECT", slug: "arhitect", company: "Firm", address: "București, România"},
 			}, false),
 		},
@@ -164,7 +173,7 @@ func TestFetchWithQuery_readsNuxtList(t *testing.T) {
 	require.Equal(t, "3000 - 5000 RON", jobs[0].SalaryRaw)
 	require.Equal(t, "Sibiu", jobs[0].Location.Raw)
 	require.Equal(t, []string{"RO"}, jobs[0].Location.Countries)
-	require.Equal(t, time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC), jobs[0].PostedAt)
+	require.Equal(t, posted, jobs[0].PostedAt)
 	require.Empty(t, jobs[0].Description)
 	require.Equal(t, "ARHITECT", jobs[1].Title)
 	require.Equal(t, "București", jobs[1].Location.Raw)
