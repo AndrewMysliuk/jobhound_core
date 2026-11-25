@@ -27,6 +27,9 @@ var laneHTML string
 //go:embed testdata/detail.html
 var detailHTML string
 
+//go:embed testdata/role_lane.html
+var roleLaneHTML string
+
 // fixtureDetailPath is the /job/ slug testdata/detail.html was saved from (card 1 of the lane).
 const fixtureDetailPath = "/job/interview-engineering-interview-engineer-romania-265fddbb-74db-48b8-aa44-0a06339153c2"
 
@@ -34,6 +37,12 @@ const fixtureDetailPath = "/job/interview-engineering-interview-engineer-romania
 const fixtureNoApplyPath = "/job/elastic-principal-software-engineer-search-infra-elasticsearch-61d49ff4-8274-4966-9efa-9ab7dfce8509"
 
 const lanePath = "/" + DefaultLane
+
+// roleLane is the role lane testdata/role_lane.html was saved from. Its cards are titled
+// with h3, not h2, because the page spends h2 on its reader group headings.
+const roleLane = "jobs/remote-backend-engineer"
+
+const roleLanePath = "/" + roleLane
 
 func testCountriesResolver(t *testing.T) *utils.CountryResolver {
 	t.Helper()
@@ -105,6 +114,30 @@ func TestParseLanePage_cardsItemListAndApplyURLs(t *testing.T) {
 	require.Equal(t, now.Add(-6*24*time.Hour), posted)
 }
 
+// A role lane titles its cards with h3 (h2 is taken by the reader group headings), so a
+// selector bound to h2 parsed 0 cards and every ingest-remotehunt-jobs/* run failed on the
+// ItemList mismatch. Both heading levels must yield the same card facts.
+func TestParseLanePage_roleLaneCardsUseH3(t *testing.T) {
+	page, err := parseLanePage([]byte(roleLaneHTML), SiteOrigin+roleLanePath)
+	require.NoError(t, err)
+	require.Len(t, page.Cards, 20)
+	require.Equal(t, 20, page.ItemListCount)
+	require.True(t, page.HasNext)
+
+	first := page.Cards[0]
+	require.Equal(t, "Sr. Backend Engineer (Go, Python) | remote, CIM", first.Title)
+	require.Equal(t, "Human Rise Agency", first.Company)
+	require.Equal(t, "Bucharest, Romania (Remote)", first.LocationRaw)
+	require.Equal(t, "22d ago", first.AgeText)
+	require.Equal(t, "https://www.careers-page.com/humanrise/job/LR58768R", first.ApplyURL)
+
+	for _, card := range page.Cards {
+		require.NotEmpty(t, card.Title)
+		require.NotEmpty(t, card.Company)
+		require.True(t, strings.HasPrefix(card.DetailPath, "/job/"), card.DetailPath)
+	}
+}
+
 func TestParseLanePage_itemListMismatchIsLabelledError(t *testing.T) {
 	short := `<!doctype html><html><head>
 <script type="application/ld+json">
@@ -138,7 +171,7 @@ func TestParseDetailHTML_scopeRemoteAndDate(t *testing.T) {
 	require.Contains(t, facts.Description, "Interview Engineers")
 
 	c := &RemoteHunt{Countries: testCountriesResolver(t)}
-	loc := c.locationOf(laneCard{LocationRaw: "Remote (Romania)"}, facts)
+	loc := c.locationOf(laneCard{LocationRaw: "Remote (Romania)"}, facts, facts.Remote)
 	require.Equal(t, schema.LocationRemote, loc.Type)
 	require.Equal(t, []string{"RO"}, loc.Countries)
 	require.Empty(t, loc.Regions)
@@ -351,4 +384,24 @@ func (h hostRewrite) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone.URL.Host = target.Host
 	clone.Host = target.Host
 	return h.next.RoundTrip(clone)
+}
+
+// A detail page without jobLocationType must still produce a remote row: the lane card says
+// "Romania (Remote)" and the keyword rule reads it, so Location.Type is never left blank.
+func TestJobFrom_remoteAndPositionWithoutTelecommute(t *testing.T) {
+	c := &RemoteHunt{Countries: testCountriesResolver(t)}
+	card := laneCard{
+		Title:       "Senior Frontend Engineer",
+		Company:     "Acme",
+		LocationRaw: "Romania (Remote)",
+		ApplyURL:    "https://jobs.ashbyhq.com/acme/1",
+	}
+	facts := detailFacts{Description: "Remote-first engineering team.", LocationTexts: []string{"Romania"}}
+
+	job, err := c.jobFrom(card, facts, "https://remotehunt.app/job/senior-frontend-engineer-acme")
+	require.NoError(t, err)
+	require.Equal(t, schema.LocationRemote, job.Location.Type)
+	require.Equal(t, []string{"RO"}, job.Location.Countries)
+	require.NotNil(t, job.Position)
+	require.Equal(t, schema.PositionLabelFrontend.String(), *job.Position)
 }

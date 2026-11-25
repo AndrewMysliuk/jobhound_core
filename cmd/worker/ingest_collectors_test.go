@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/arbeitnow"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/archgee"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/archinect"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/baunetz"
@@ -72,6 +73,7 @@ func TestIngestCollectorMap_keys(t *testing.T) {
 		RemoteHunt:         stubCollector{name: remotehunt.SourceName},
 		RemoteOK:           stubCollector{name: remoteok.SourceName},
 		Echojobs:           stubCollector{name: echojobs.SourceName},
+		Arbeitnow:          stubCollector{name: arbeitnow.SourceName},
 	}
 
 	want := []string{
@@ -87,6 +89,7 @@ func TestIngestCollectorMap_keys(t *testing.T) {
 		ingest.NormalizeSourceID(vuejobs.SourceName),
 		ingest.NormalizeSourceID(golangcafe.SourceName),
 		ingest.NormalizeSourceID(echojobs.SourceName),
+		ingest.NormalizeSourceID(arbeitnow.SourceName),
 		ingest.NormalizeSourceID(bestjobs.SourceName),
 		ingest.NormalizeSourceID(hipo.SourceName),
 		ingest.NormalizeSourceID(ejobs.SourceName),
@@ -146,6 +149,16 @@ func TestIngestCollectorMap_keys(t *testing.T) {
 	}
 	if _, ok := noEcho[ingest.NormalizeSourceID(golangcafe.SourceName)]; !ok {
 		t.Fatal("golang_cafe missing when rod fetcher collector is set")
+	}
+
+	withoutArb := full
+	withoutArb.Arbeitnow = nil
+	noArb := ingestCollectorMap(withoutArb)
+	if _, ok := noArb[ingest.NormalizeSourceID(arbeitnow.SourceName)]; ok {
+		t.Fatal("arbeitnow present when collector is nil")
+	}
+	if _, ok := noArb[ingest.NormalizeSourceID(echojobs.SourceName)]; !ok {
+		t.Fatal("echojobs missing when its collector is set")
 	}
 
 	withoutCafe := full

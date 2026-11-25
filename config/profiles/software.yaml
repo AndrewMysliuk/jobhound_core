@@ -18,6 +18,7 @@ sources:
   - dou_ua
   - builtin
   - echojobs
+  - arbeitnow
   - consider_andreessen_horowitz
   - consider_lightspeed
   - consider_sequoia_capital

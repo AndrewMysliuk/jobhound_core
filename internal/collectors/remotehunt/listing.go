@@ -71,9 +71,15 @@ func parseLanePage(body []byte, pageURL string) (lanePage, error) {
 	return out, nil
 }
 
+// cardTitleLinkSelector matches the card title link under either heading level this board
+// uses. A country lane (/remote-jobs/<country>) titles its cards with h2; a role lane
+// (/jobs/remote-<role>) spends h2 on its group headings ("Can hire you in Romania · 43")
+// and demotes the card titles to h3. Matching only h2 parsed 0 cards on every role lane.
+const cardTitleLinkSelector = `h2 > a[href^="/job/"], h3 > a[href^="/job/"]`
+
 // cardFromArticle reads one lane card. A card without a /job/ link or a title is skipped.
 func cardFromArticle(art *goquery.Selection) (laneCard, bool) {
-	link := art.Find(`h2 > a[href^="/job/"]`).First()
+	link := art.Find(cardTitleLinkSelector).First()
 	if link.Length() == 0 {
 		return laneCard{}, false
 	}
@@ -86,10 +92,11 @@ func cardFromArticle(art *goquery.Selection) (laneCard, bool) {
 	if title == "" || path == "" {
 		return laneCard{}, false
 	}
+	// The company name is the <p> right after the title heading, whatever its level.
 	card := laneCard{
 		Title:      title,
 		DetailPath: path,
-		Company:    utils.NormalizePlainText(art.Find("h2 + p").First().Text()),
+		Company:    utils.NormalizePlainText(link.Parent().NextFiltered("p").First().Text()),
 	}
 	card.LocationRaw, card.AgeText = splitCardMeta(art.Find(`p[data-testid="card-meta"]`).First().Text())
 	card.ApplyURL = applyURLFromArticle(art)

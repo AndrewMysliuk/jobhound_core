@@ -2,6 +2,7 @@
 package sourceids
 
 import (
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/arbeitnow"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/archgee"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/archinect"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/baunetz"
@@ -59,6 +60,7 @@ func KnownSourceIDs() []string {
 		baunetz.SourceName,
 		bdla.SourceName,
 		worldarchitects.SourceName,
+		arbeitnow.SourceName,
 	}
 	for _, tenant := range consider.Tenants() {
 		ids = append(ids, tenant.SourceID)

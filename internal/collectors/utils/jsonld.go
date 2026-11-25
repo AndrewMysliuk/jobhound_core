@@ -16,6 +16,7 @@ type JobPostingWire struct {
 	Company                       string          `json:"-"`
 	Description                   string          `json:"description"`
 	DatePosted                    string          `json:"datePosted"`
+	ValidThrough                  string          `json:"validThrough"`
 	JobLocationType               string          `json:"jobLocationType"`
 	EmploymentType                json.RawMessage `json:"employmentType"`
 	HiringOrg                     json.RawMessage `json:"hiringOrganization"`

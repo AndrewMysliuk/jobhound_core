@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/arbeitnow"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/archgee"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/archinect"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/ats/ashby"
@@ -164,7 +165,7 @@ func main() {
 			ingestRedis = ingest.NewRedisCoordinatorWithTTL(rdb, appCfg.Ingest.LockTTLSeconds, appCfg.Ingest.CooldownTTLSeconds)
 			ingestWatermarks = ingest.NewGormWatermarkStore(getter)
 			bootCtx, bcancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			collectorSet, err := bootstrap.MVPCollectors(bootCtx, nil, appCfg.DataDir, appCfg.BuiltinCollector, appCfg.HimalayasCollector, appCfg.EchojobsCollector, appCfg.Browser, appCfg.EuropeRemotely)
+			collectorSet, err := bootstrap.MVPCollectors(bootCtx, nil, appCfg.DataDir, appCfg.BuiltinCollector, appCfg.HimalayasCollector, appCfg.EchojobsCollector, appCfg.ArbeitnowCollector, appCfg.Browser, appCfg.EuropeRemotely)
 			bcancel()
 			if err != nil {
 				log.Error().Err(err).Msg("collectors bootstrap")
@@ -233,6 +234,7 @@ func main() {
 // ingestCollectorMap keys are the collectors this process built.
 // himalayas is omitted when nil; golang_cafe and echojobs are omitted when the rod fetcher is nil
 // (echojobs also when JOBHOUND_COLLECTOR_ECHOJOBS_DISABLED is set).
+// arbeitnow is omitted when JOBHOUND_COLLECTOR_ARBEITNOW_DISABLED is set.
 // set.ConsiderBoards and set.GetroBoards are keyed by Name(); a nil collector in either slice is skipped.
 func ingestCollectorMap(set bootstrap.Collectors) map[string]collectors.Collector {
 	m := map[string]collectors.Collector{
@@ -267,6 +269,9 @@ func ingestCollectorMap(set bootstrap.Collectors) map[string]collectors.Collecto
 	}
 	if set.Echojobs != nil {
 		m[ingest.NormalizeSourceID(echojobs.SourceName)] = set.Echojobs
+	}
+	if set.Arbeitnow != nil {
+		m[ingest.NormalizeSourceID(arbeitnow.SourceName)] = set.Arbeitnow
 	}
 	for _, c := range set.ConsiderBoards {
 		if c == nil {

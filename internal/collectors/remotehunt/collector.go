@@ -122,6 +122,18 @@ func (c *RemoteHunt) jobFrom(card laneCard, facts detailFacts, listing string) (
 	if company == "" {
 		company = card.Company
 	}
+	var tags []string
+	if facts.EmploymentType != "" {
+		tags = []string{facts.EmploymentType}
+	}
+	// jobLocationType is the authority when the detail page carries it; otherwise the keyword
+	// rule reads the lane card ("Romania (Remote)") and the description, as every other
+	// collector does. Without it Location.Type stays empty and the scorer, which keys remote
+	// handling off Type == "remote", treats a remote-board row as unlabelled.
+	remote := facts.Remote
+	if remote == nil {
+		remote = utils.RemoteMVPRule(title, facts.Description, tags, card.LocationRaw)
+	}
 	job := schema.Job{
 		Source:      SourceName,
 		Title:       title,
@@ -130,15 +142,14 @@ func (c *RemoteHunt) jobFrom(card laneCard, facts detailFacts, listing string) (
 		ApplyURL:    card.ApplyURL,
 		Description: facts.Description,
 		PostedAt:    facts.PostedAt,
-		Location:    c.locationOf(card, facts),
+		Location:    c.locationOf(card, facts, remote),
+		Tags:        tags,
+		Position:    utils.InferPosition(title, facts.Description, tags),
 	}
 	if job.PostedAt.IsZero() {
 		if t, ok := postedFromAge(c.now(), card.AgeText); ok {
 			job.PostedAt = t
 		}
-	}
-	if facts.EmploymentType != "" {
-		job.Tags = []string{facts.EmploymentType}
 	}
 	if err := domainutils.AssignStableID(&job); err != nil {
 		return schema.Job{}, err
@@ -147,8 +158,9 @@ func (c *RemoteHunt) jobFrom(card laneCard, facts detailFacts, listing string) (
 }
 
 // locationOf resolves the hiring scope from applicantLocationRequirements, falling back to
-// the card's location text when the detail page carries no scope.
-func (c *RemoteHunt) locationOf(card laneCard, facts detailFacts) schema.Location {
+// the card's location text when the detail page carries no scope. remote is the flag jobFrom
+// settled on, so an empty jobLocationType does not leave Location.Type blank.
+func (c *RemoteHunt) locationOf(card laneCard, facts detailFacts, remote *bool) schema.Location {
 	texts := facts.LocationTexts
 	if len(texts) == 0 && card.LocationRaw != "" {
 		texts = []string{card.LocationRaw}
@@ -161,7 +173,7 @@ func (c *RemoteHunt) locationOf(card laneCard, facts detailFacts) schema.Locatio
 	if len(countries) > 0 {
 		countryCode = countries[0]
 	}
-	return utils.LocationFromParsed(facts.Remote, countryCode, countries, regions, raw, nil)
+	return utils.LocationFromParsed(remote, countryCode, countries, regions, raw, nil)
 }
 
 func (c *RemoteHunt) httpClient() *http.Client {

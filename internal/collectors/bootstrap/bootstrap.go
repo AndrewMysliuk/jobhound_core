@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/arbeitnow"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/archgee"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/archinect"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/baunetz"
@@ -47,7 +48,7 @@ import (
 // Collectors is the set of MVP collectors built by MVPCollectors.
 // A nil field means that source is not available in this process:
 // Himalayas is nil when its config disables it, GolangCafe and Echojobs when no rod fetcher
-// was built (Echojobs also when its config disables it).
+// was built (Echojobs also when its config disables it), Arbeitnow when its config disables it.
 type Collectors struct {
 	EuropeRemotely     collectors.Collector
 	WorkingNomads      collectors.Collector
@@ -74,6 +75,7 @@ type Collectors struct {
 	Bdla               collectors.Collector
 	WorldArchitects    collectors.Collector
 	Dou                collectors.Collector
+	Arbeitnow          collectors.Collector
 
 	// ConsiderBoards and GetroBoards hold one collector per Tenants() row.
 	ConsiderBoards []collectors.Collector
@@ -90,8 +92,9 @@ type Collectors struct {
 // browserCfg from config.Load().Browser (JOBHOUND_BROWSER_*); Enabled defaults true unless JOBHOUND_BROWSER_ENABLED=0.
 // When Enabled and builtinCfg.UseBrowserForHTML, a rod-backed fetcher is shared by Built In, Golang Cafe and echojobs.
 // echoCfg from config.Load().EchojobsCollector (JOBHOUND_COLLECTOR_ECHOJOBS_*); when Disabled or the rod fetcher is nil, echojobs is nil.
+// arbCfg from config.Load().ArbeitnowCollector (JOBHOUND_COLLECTOR_ARBEITNOW_*); when Disabled, arbeitnow is nil.
 // Collectors.ConsiderBoards and Collectors.GetroBoards are one collector per Tenants() row, sharing httpClient and the country resolver.
-func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string, builtinCfg config.BuiltinCollectorConfig, himCfg config.HimalayasCollectorConfig, echoCfg config.EchojobsCollectorConfig, browserCfg config.BrowserConfig, erCfg config.EuropeRemotelyConfig) (Collectors, error) {
+func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string, builtinCfg config.BuiltinCollectorConfig, himCfg config.HimalayasCollectorConfig, echoCfg config.EchojobsCollectorConfig, arbCfg config.ArbeitnowCollectorConfig, browserCfg config.BrowserConfig, erCfg config.EuropeRemotelyConfig) (Collectors, error) {
 	if httpClient == nil {
 		httpClient = utils.NewHTTPClient()
 	}
@@ -222,6 +225,17 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 	bd := &bdla.Bdla{HTTPClient: httpClient}
 	wa := &worldarchitects.WorldArchitects{}
 	douColl := &dou.Dou{HTTPClient: httpClient}
+	var arb collectors.Collector
+	if !arbCfg.Disabled {
+		arb = &arbeitnow.Arbeitnow{
+			HTTPClient:        httpClient,
+			Countries:         cr,
+			MaxPages:          arbCfg.MaxPages,
+			InterRequestDelay: arbCfg.InterRequestDelay,
+			Keywords:          arbCfg.Keywords,
+			SkipDetail:        !arbCfg.FetchDetail,
+		}
+	}
 	if rodFetch != nil {
 		ej.Fetcher = rodFetch
 		dz.Fetcher = rodFetch
@@ -253,6 +267,7 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 		Bdla:               bd,
 		WorldArchitects:    wa,
 		Dou:                douColl,
+		Arbeitnow:          arb,
 		ConsiderBoards:     considerColls,
 		GetroBoards:        getroColls,
 	}, nil

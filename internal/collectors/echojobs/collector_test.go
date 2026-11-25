@@ -84,8 +84,6 @@ func TestParseLaneHTML_rows(t *testing.T) {
 		require.True(t, strings.HasPrefix(row.Path, "/job/"), row.Path)
 		require.NotEmpty(t, row.Title)
 		require.NotEmpty(t, row.Company)
-		require.NotEmpty(t, row.AgeText)
-		require.Contains(t, row.AgeText, "ago")
 		require.NotContains(t, row.LocationText, "$")
 		paths[row.Path] = struct{}{}
 	}

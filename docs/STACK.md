@@ -17,7 +17,7 @@ Sources: `go.mod` / `go.sum`, `Dockerfile`, `Dockerfile.migrate`, `docker-compos
 | HTTP | stdlib `net/http` ServeMux (method+path patterns). No Gin/Echo/Chi. |
 | DB | PostgreSQL **16** + GORM **1.31.1** + `gorm.io/driver/postgres` **1.6.0**; pool via `pgx/v5` **5.6.0** |
 | Migrations | `github.com/golang-migrate/migrate/v4` **v4.19.1**; SQL files in `migrations/` |
-| Orchestration | Temporal SDK **v1.41.1**; Compose image `temporalio/auto-setup:1.29.1`, UI `temporalio/ui:2.48.1`. `go.temporal.io/api` **v1.62.2** is a direct `require`. |
+| Orchestration | Temporal SDK **v1.41.1**; Compose image `temporalio/auto-setup:1.29.1`, UI `temporalio/ui:2.58.1`. `go.temporal.io/api` **v1.62.2** is a direct `require`. |
 | Cache / ingest coord | Redis **7-alpine** + `github.com/redis/go-redis/v9` **v9.18.0** |
 | HTML | `github.com/PuerkitoBio/goquery` **v1.10.3** |
 | Headless | `github.com/go-rod/rod` **v0.116.2** (direct `require`; used by `collectors/browserfetch`). Image installs `chromium`. |
@@ -117,7 +117,7 @@ Non-standard: env names live only in `internal/config`. Feature packages must no
 
 ### Tests
 
-- **Runner:** `go test`. **73** `*_test.go` files.
+- **Runner:** `go test`. **79** `*_test.go` files.
 - **Unit (default):** handlers (`httptest`) for the five profile routes plus `GET /companies`, `profiles/impl` YAML load (including `architecture.yaml`, `children`, `facts`, `ats_polling`), `scoring/impl` phrase + fact tables, `scoring/storage` / `jobs/storage` / `enrich/storage` / `companies/storage` (often sqlite), companies impl + ATS fetcher fixtures (Greenhouse / Lever / Ashby), enrich batches/coerce/decode/eval, collector parse fixtures (software and architecture boards), ingest coordinator (miniredis).
 - **Integration (`//go:build integration`):** `internal/platform/pgsql/migrations_integration_test.go`; `internal/ingest/coordinator_integration_test.go`; `internal/collectors/browserfetch/rod_integration_test.go`. Need env / Compose (`JOBHOUND_DATABASE_URL`, Chromium as applicable).
 - **`tests/`:** empty directory (constitution allows optional `tests/integration/`). Offline enrich fixtures live under `testdata/enrich/`.
@@ -163,6 +163,11 @@ From `internal/config` (single source). Values not listed. Rows below are taken 
 | `JOBHOUND_COLLECTOR_ECHOJOBS_DISABLED` | Skip echojobs. Default: false. |
 | `JOBHOUND_COLLECTOR_ECHOJOBS_INTER_REQUEST_DELAY_MS` | echojobs delay between browser loads, milliseconds. 0 means no delay. Default: 1500. |
 | `JOBHOUND_COLLECTOR_ECHOJOBS_MAX_DETAILS` | echojobs detail fetches per lane. 0 collector default (24), -1 unlimited. Default: 0. |
+| `JOBHOUND_COLLECTOR_ARBEITNOW_DISABLED` | Skip arbeitnow. Default: false. |
+| `JOBHOUND_COLLECTOR_ARBEITNOW_MAX_PAGES` | arbeitnow page cap. 0 collector default (40), -1 unlimited. Default: 0. |
+| `JOBHOUND_COLLECTOR_ARBEITNOW_INTER_REQUEST_DELAY_MS` | arbeitnow delay between requests, milliseconds. 0 means no delay; the board publishes x-ratelimit-limit: 50. Default: 1500. |
+| `JOBHOUND_COLLECTOR_ARBEITNOW_KEYWORDS` | arbeitnow relevance prefilter allow set, comma separated, matched on list title + tags. Default: empty (collector list). |
+| `JOBHOUND_COLLECTOR_ARBEITNOW_FETCH_DETAIL` | arbeitnow job page + apply redirect fetch. Default: true. 0 / false / no / off leaves rows list-only. |
 | `JOBHOUND_BROWSER_ENABLED` | Rod on/off. Default: true. 0 / false / no / off disables. |
 | `JOBHOUND_BROWSER_BIN` | Chromium binary. Default: empty. |
 | `JOBHOUND_BROWSER_USER_DATA_DIR` | Chromium profile dir. Default: empty. |

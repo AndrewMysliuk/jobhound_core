@@ -14,6 +14,7 @@ const (
 	sourceVueJobs        = "vue_jobs"
 	sourceGolangCafe     = "golang_cafe"
 	sourceRemoteOK       = "remoteok"
+	sourceArbeitnow      = "arbeitnow"
 	considerSourcePrefix = "consider_"
 	catalogChildSlug     = "catalog"
 )
@@ -122,7 +123,9 @@ func IngestChildWorkflowID(in ingestschema.IngestSourceInput) string {
 
 func catalogSource(id string) bool {
 	switch id {
-	case sourceWeWorkRemotely, sourceVueJobs, sourceGolangCafe, sourceRemoteOK:
+	case sourceWeWorkRemotely, sourceVueJobs, sourceGolangCafe, sourceRemoteOK, sourceArbeitnow:
+		// arbeitnow: the job-board API has no search parameter, so profile queries must not
+		// fan out into per-query children — one catalog child walks the whole feed.
 		return true
 	default:
 		return false

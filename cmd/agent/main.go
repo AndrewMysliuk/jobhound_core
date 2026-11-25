@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/arbeitnow"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/bootstrap"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/builtin"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/consider"
@@ -55,7 +56,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	set, err := bootstrap.MVPCollectors(ctx, nil, appCfg.DataDir, appCfg.BuiltinCollector, appCfg.HimalayasCollector, appCfg.EchojobsCollector, appCfg.Browser, appCfg.EuropeRemotely)
+	set, err := bootstrap.MVPCollectors(ctx, nil, appCfg.DataDir, appCfg.BuiltinCollector, appCfg.HimalayasCollector, appCfg.EchojobsCollector, appCfg.ArbeitnowCollector, appCfg.Browser, appCfg.EuropeRemotely)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -105,7 +106,11 @@ func main() {
 	if x, ok := set.Echojobs.(*echojobs.Echojobs); ok {
 		ejConcrete = x
 	}
-	if err := runDebugHTTPServer(log, addr, set.EuropeRemotely, set.WorkingNomads, set.Himalayas, set.BuiltIn, set.RemotifyEurope, set.WeWorkRemotely, set.Wellfound, set.VueJobs, set.GolangCafe, set.Dou, set.RemoteHunt, set.RemoteOK, wnConcrete, erConcrete, himConcrete, builtinConcrete, reConcrete, wfConcrete, vjConcrete, gcConcrete, douConcrete, rhConcrete, set.Echojobs, ejConcrete, considerBoardsBySourceID(set.ConsiderBoards), getroBoardsBySourceID(set.GetroBoards)); err != nil {
+	var arbConcrete *arbeitnow.Arbeitnow
+	if x, ok := set.Arbeitnow.(*arbeitnow.Arbeitnow); ok {
+		arbConcrete = x
+	}
+	if err := runDebugHTTPServer(log, addr, set.EuropeRemotely, set.WorkingNomads, set.Himalayas, set.BuiltIn, set.RemotifyEurope, set.WeWorkRemotely, set.Wellfound, set.VueJobs, set.GolangCafe, set.Dou, set.RemoteHunt, set.RemoteOK, wnConcrete, erConcrete, himConcrete, builtinConcrete, reConcrete, wfConcrete, vjConcrete, gcConcrete, douConcrete, rhConcrete, set.Echojobs, ejConcrete, set.Arbeitnow, arbConcrete, considerBoardsBySourceID(set.ConsiderBoards), getroBoardsBySourceID(set.GetroBoards)); err != nil {
 		log.Error().Err(err).Msg("debug http")
 		os.Exit(1)
 	}
@@ -152,6 +157,8 @@ func runDebugHTTPServer(
 	remotehuntConcrete *remotehunt.RemoteHunt,
 	echojobsColl collectors.Collector,
 	echojobsConcrete *echojobs.Echojobs,
+	arbeitnowColl collectors.Collector,
+	arbeitnowConcrete *arbeitnow.Arbeitnow,
 	considerBoards map[string]*consider.Board,
 	getroBoards map[string]*getro.Board,
 ) error {
@@ -160,12 +167,13 @@ func runDebugHTTPServer(
 		Handler: debughttp.NewHTTPHandler(
 			europeRemotely, workingNomads, himColl, builtinColl,
 			remotifyEurope, weWorkRemotely, wellfoundColl, vueJobs, golangCafe, douUA,
-			remotehuntColl, remoteOKColl, echojobsColl,
+			remotehuntColl, remoteOKColl, echojobsColl, arbeitnowColl,
 			workingNomadsConcrete, europeRemotelyConcrete, himalayasConcrete, builtinConcrete,
 			remotifyEuropeConcrete, wellfoundConcrete, vueJobsConcrete, golangCafeConcrete,
 			douUAConcrete,
 			remotehuntConcrete,
 			echojobsConcrete,
+			arbeitnowConcrete,
 			log,
 			considerBoards,
 			getroBoards,

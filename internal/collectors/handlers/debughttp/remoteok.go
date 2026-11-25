@@ -10,5 +10,5 @@ import (
 // body "q" is ignored and only "limit" truncates the single-GET feed.
 func (h *HTTPHandler) postRemoteOK(w http.ResponseWriter, r *http.Request) {
 	logH := logging.EnrichWithContext(r.Context(), h.log.With().Str(logging.FieldHandler, "postRemoteOK").Logger())
-	runCollectorDebug(w, r, logH, h.remoteOK, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	runCollectorDebug(w, r, logH, h.remoteOK, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 }

@@ -25,6 +25,8 @@ type Config struct {
 	BuiltinCollector BuiltinCollectorConfig
 	// EchojobsCollector configures the rod-backed echojobs lane collector (005-job-collectors).
 	EchojobsCollector EchojobsCollectorConfig
+	// ArbeitnowCollector configures the arbeitnow job-board API collector (005-job-collectors).
+	ArbeitnowCollector ArbeitnowCollectorConfig
 	// Browser configures Tier-3 headless document fetch (005-job-collectors / browserfetch); Enabled defaults true (JOBHOUND_BROWSER_ENABLED=0 to opt out).
 	Browser BrowserConfig
 	// EuropeRemotely configures the euremotejobs.com collector (optional outbound proxy).
@@ -68,6 +70,7 @@ func Load() (Config, error) {
 		HimalayasCollector: LoadHimalayasCollectorFromEnv(),
 		BuiltinCollector:   LoadBuiltinCollectorFromEnv(),
 		EchojobsCollector:  LoadEchojobsCollectorFromEnv(),
+		ArbeitnowCollector: LoadArbeitnowCollectorFromEnv(),
 		Browser:            LoadBrowserFromEnv(),
 		EuropeRemotely:     LoadEuropeRemotelyFromEnv(),
 		Enrich:             enrich,

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/arbeitnow"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/builtin"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/dou"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/echojobs"
@@ -41,6 +42,7 @@ func runCollectorDebug(
 	douUAConcrete *dou.Dou,
 	remotehuntConcrete *remotehunt.RemoteHunt,
 	echojobsConcrete *echojobs.Echojobs,
+	arbeitnowConcrete *arbeitnow.Arbeitnow,
 ) {
 	if coll == nil {
 		logH.Error().Msg("collector not configured")
@@ -89,6 +91,7 @@ func runCollectorDebug(
 	isDouUA := coll.Name() == dou.SourceName && douUAConcrete != nil
 	isRemotehunt := coll.Name() == remotehunt.SourceName && remotehuntConcrete != nil
 	isEchojobs := coll.Name() == echojobs.SourceName && echojobsConcrete != nil
+	isArbeitnow := coll.Name() == arbeitnow.SourceName && arbeitnowConcrete != nil
 	switch {
 	case isWN:
 		c := *wnConcrete
@@ -210,6 +213,15 @@ func runCollectorDebug(
 			jobs, fetchErr = c.FetchWithQuery(ctx, slotQ)
 		}
 		upstreamFetched = len(jobs)
+	case isArbeitnow:
+		// The API has no query axis, so q is ignored; limit becomes the kept-job cap so the
+		// detail + apply fetches behind those rows are not paid for and thrown away.
+		c := *arbeitnowConcrete
+		if limit > 0 {
+			c.MaxJobs = limit
+		}
+		jobs, fetchErr = c.Fetch(ctx)
+		upstreamFetched = len(jobs)
 	case isRemotehunt:
 		// q is the lane slug; remotehunt has no job cap, so limit truncates here.
 		c := *remotehuntConcrete
@@ -246,7 +258,7 @@ func runCollectorDebug(
 		Collector: coll.Name(),
 		Count:     len(jobs),
 	}
-	if !isWN && !isER && !isHim && !isBuiltin && !isRemotify && !isWellfound && !isVueJobs && !isGolangCafe && !isDouUA && !isEchojobs && upstreamFetched > len(jobs) {
+	if !isWN && !isER && !isHim && !isBuiltin && !isRemotify && !isWellfound && !isVueJobs && !isGolangCafe && !isDouUA && !isEchojobs && !isArbeitnow && upstreamFetched > len(jobs) {
 		resp.UpstreamFetched = upstreamFetched
 	}
 

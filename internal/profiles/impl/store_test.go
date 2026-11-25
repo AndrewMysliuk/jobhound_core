@@ -14,12 +14,14 @@ import (
 	"github.com/andrewmysliuk/jobhound_core/internal/profiles/schema"
 )
 
+// contractSourceIDs is config/profiles/software.yaml's sources: list, verbatim and in order.
 var contractSourceIDs = []string{
 	"europe_remotely",
 	"working_nomads",
 	"himalayas",
 	"remotify_europe",
-	"remotehunt", "remoteok",
+	"remotehunt",
+	"remoteok",
 	"we_work_remotely",
 	"wellfound",
 	"vue_jobs",
@@ -27,6 +29,7 @@ var contractSourceIDs = []string{
 	"dou_ua",
 	"builtin",
 	"echojobs",
+	"arbeitnow",
 	"consider_andreessen_horowitz",
 	"consider_lightspeed",
 	"consider_sequoia_capital",

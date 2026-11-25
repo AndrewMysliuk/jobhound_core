@@ -23,8 +23,6 @@ type ListingRow struct {
 	LocationText string
 	// SalaryText is the card salary chip when present ("$170k–$250k"), else empty.
 	SalaryText string
-	// AgeText is the relative age from the card footer ("2h ago", "3d ago").
-	AgeText string
 }
 
 // ParseLaneHTML parses one lane page into listing rows, deduplicated by job path in card order.
@@ -45,13 +43,13 @@ func ParseLaneHTML(body []byte) ([]ListingRow, error) {
 			return
 		}
 		heading := a.Closest("h3")
-		// The card body holds the company link, the chip row and the footer meta row.
+		// The card body holds the company link and the chip row. The footer's relative age is
+		// not read: PostedAt comes from the detail page's datePosted, which is absolute.
 		card := heading.Parent()
 		row := ListingRow{
 			Path:    href,
 			Title:   strings.TrimSpace(a.Text()),
 			Company: strings.TrimSpace(card.Find(`a[href^="/company/"]`).First().Text()),
-			AgeText: ageTextFromCard(card),
 		}
 		row.LocationText, row.SalaryText = chipsFromCard(heading)
 		if row.Title == "" || row.Company == "" {
@@ -91,20 +89,6 @@ func isSalaryChip(text string) bool {
 		}
 	}
 	return false
-}
-
-// ageTextFromCard reads the relative age from the card footer ("· 2h ago" → "2h ago").
-func ageTextFromCard(card *goquery.Selection) string {
-	age := ""
-	card.Find("span").EachWithBreak(func(_ int, s *goquery.Selection) bool {
-		text := strings.TrimSpace(s.Text())
-		if !strings.HasSuffix(text, "ago") {
-			return true
-		}
-		age = strings.TrimSpace(strings.TrimPrefix(text, "·"))
-		return false
-	})
-	return age
 }
 
 // KeepRow is the location prefilter, applied to listing rows before any detail fetch —

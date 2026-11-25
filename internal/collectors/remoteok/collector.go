@@ -1,4 +1,11 @@
-// Package remoteok implements the Remote OK public JSON collector (docs/new-sources/research.md §4).
+// Package remoteok implements the Remote OK public JSON collector.
+//
+// The feed is the last ~100 jobs over ~3.5 days: one GET, no key, no pagination
+// (?page=2 repeats the same body, ?tag= returns no jobs). Element [0] of the array
+// is a {last_updated, legal} header, not a job. `location` is a ready-made enum
+// ("US Only", "Europe", "EMEA", "UK Only", "Worldwide", …) that feeds gate_location
+// without parsing; it arrives double-encoded on some rows, hence utils.RepairDoubleEncodedUTF8.
+// The API terms in that header require a followed backlink to Remote OK.
 package remoteok
 
 import (
