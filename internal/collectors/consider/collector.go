@@ -289,7 +289,8 @@ func (b *Board) openSession(ctx context.Context, sessionURL string) (*session, e
 	sess, berr := b.browserSession(ctx, sessionURL)
 	if berr != nil {
 		// The plain HTTP failure is the one worth reporting; the browser was the fallback.
-		return nil, fmt.Errorf("%w (browser fallback: %v)", err, berr)
+		// Both are wrapped, so errors.Is reaches either one.
+		return nil, fmt.Errorf("%w (browser fallback: %w)", err, berr)
 	}
 	return sess, nil
 }
