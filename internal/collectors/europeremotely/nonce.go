@@ -5,13 +5,19 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/utils"
 )
 
 var erjNonceRE = regexp.MustCompile(`var\s+ERJ\s*=\s*\{[\s\S]*?nonce\s*:\s*'([^']+)'`)
+
+// cacheBustParam is the query parameter added to homepage reads to miss the page cache.
+const cacheBustParam = "erj_nocache"
 
 // DiscoverNonce loads the public homepage and extracts the ERJ AJAX nonce (inline script).
 func DiscoverNonce(ctx context.Context, client *http.Client) (string, error) {
@@ -23,10 +29,12 @@ func DiscoverNonceFromURL(ctx context.Context, client *http.Client, homeURL stri
 	if client == nil {
 		client = utils.NewHTTPClient()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, homeURL, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cacheBusted(homeURL), http.NoBody)
 	if err != nil {
 		return "", err
 	}
+	req.Header.Set("Cache-Control", "no-cache")
+	req.Header.Set("Pragma", "no-cache")
 	utils.SetCollectorUserAgent(req)
 	resp, err := client.Do(req)
 	if err != nil {
@@ -45,4 +53,19 @@ func DiscoverNonceFromURL(ctx context.Context, client *http.Client, homeURL stri
 		return "", fmt.Errorf("europe remotely: nonce not found in homepage")
 	}
 	return strings.TrimSpace(string(m[1])), nil
+}
+
+// cacheBusted appends a throwaway query parameter to raw. The homepage is served
+// from a page cache that keeps the ERJ nonce of whoever warmed it, and that nonce
+// is long dead by the time a run reads it; a query string misses the cache and the
+// response then carries a nonce admin-ajax actually accepts.
+func cacheBusted(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	q := u.Query()
+	q.Set(cacheBustParam, strconv.FormatInt(time.Now().UnixNano(), 36))
+	u.RawQuery = q.Encode()
+	return u.String()
 }

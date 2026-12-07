@@ -38,7 +38,6 @@ var contractSourceIDs = []string{
 	"consider_balderton_capital",
 	"consider_notion_capital",
 	"consider_atlantic_labs",
-	"consider_battery_ventures",
 	"consider_panoramic_ventures",
 	"consider_ivp",
 	"consider_kleiner_perkins",
@@ -53,6 +52,7 @@ var contractSourceIDs = []string{
 	"getro_earlybird",
 	"getro_firstminute",
 	"getro_craft_ventures",
+	"getro_battery_ventures",
 }
 
 func TestFileStoreLoadsShippedProfiles(t *testing.T) {

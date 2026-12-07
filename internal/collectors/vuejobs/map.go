@@ -42,15 +42,15 @@ func jobFromListing(row ListingJob) (schema.Job, bool, error) {
 		return schema.Job{}, false, err
 	}
 
-	applyRaw := strings.TrimSpace(row.ApplyURL)
-	if applyRaw == "" {
-		applyRaw = strings.TrimSpace(row.SourceURL)
-	}
+	// The apply field is free text on the board: employers put bare e-mails and
+	// relative paths there. A value that is not an absolute http(s) URL (or an
+	// explicit mailto:) is dropped, not an error: one bad row must not fail the run.
 	var applyURL string
-	if applyRaw != "" {
-		applyURL, err = utils.CanonicalListingURL(applyRaw)
-		if err != nil {
-			return schema.Job{}, false, err
+	if applyRaw := firstNonEmpty(row.ApplyURL, row.SourceURL); applyRaw != "" {
+		if u, cerr := utils.CanonicalListingURL(applyRaw); cerr == nil {
+			applyURL = u
+		} else if strings.HasPrefix(strings.ToLower(applyRaw), "mailto:") {
+			applyURL = applyRaw
 		}
 	}
 
@@ -73,6 +73,15 @@ func jobFromListing(row ListingJob) (schema.Job, bool, error) {
 		return schema.Job{}, false, err
 	}
 	return j, true, nil
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 func parsePublishedAt(s string) (time.Time, error) {

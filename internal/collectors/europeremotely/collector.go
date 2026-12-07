@@ -4,6 +4,7 @@ package europeremotely
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -53,9 +54,9 @@ type EuropeRemotely struct {
 	Now func() time.Time
 	// OnDateWarn is called when posted_display cannot be parsed (soft failure per domain-mapping-mvp.md).
 	OnDateWarn func(raw string)
-	// StartErr is returned by Fetch when homepage nonce discovery failed at process start.
-	// Other collectors still run; this source fails on its own ingest.
-	StartErr error
+	// NonceFn discovers the ERJ AJAX nonce. nil means the homepage behind SiteBase
+	// (DefaultSiteBaseURL when SiteBase is nil). Tests inject a stub to stay offline.
+	NonceFn func(ctx context.Context, client *http.Client) (string, error)
 }
 
 // Name implements collectors.Collector.
@@ -63,9 +64,6 @@ func (*EuropeRemotely) Name() string { return SourceName }
 
 // Fetch implements collectors.Collector.
 func (c *EuropeRemotely) Fetch(ctx context.Context) ([]schema.Job, error) {
-	if c.StartErr != nil {
-		return nil, c.StartErr
-	}
 	if strings.TrimSpace(c.FeedURL) == "" {
 		return nil, fmt.Errorf("europe remotely: empty FeedURL")
 	}
@@ -91,12 +89,21 @@ func (c *EuropeRemotely) Fetch(ctx context.Context) ([]schema.Job, error) {
 
 	limit := c.maxFeedPagesEffective()
 
+	// The ERJ nonce is a WordPress nonce: it expires within a day and the site can
+	// serve a cached homepage carrying a dead one, so it is discovered per run and
+	// re-discovered once when the feed rejects a page (see feedPage).
+	form := cloneValues(c.FeedForm)
+	nonce, err := c.freshNonce(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	form.Set("nonce", nonce)
+
 	seen := make(map[string]struct{})
 	var jobs []schema.Job
 	for page := 1; page <= limit; page++ {
-		form := cloneValues(c.FeedForm)
 		form.Set("page", strconv.Itoa(page))
-		body, err := postForm(ctx, client, c.FeedURL, form)
+		body, err := c.feedPage(ctx, client, form)
 		if err != nil {
 			return nil, fmt.Errorf("feed page %d: %w", page, err)
 		}
@@ -276,6 +283,59 @@ func decodeFeedEnvelope(b []byte) (hasMore bool, html string, err error) {
 	return env.HasMore, env.HTML, nil
 }
 
+// feedPage posts one feed page, retrying once with a freshly discovered nonce
+// when the site rejects the request (admin-ajax answers 403 "Invalid request."
+// for a nonce that expired or came off a cached homepage).
+func (c *EuropeRemotely) feedPage(ctx context.Context, client *http.Client, form url.Values) ([]byte, error) {
+	body, err := postForm(ctx, client, c.FeedURL, form)
+	if err == nil || !isNonceRejection(err) {
+		return body, err
+	}
+	nonce, nerr := c.freshNonce(ctx, client)
+	if nerr != nil {
+		return nil, err
+	}
+	if nonce == form.Get("nonce") {
+		return nil, err
+	}
+	form.Set("nonce", nonce)
+	return postForm(ctx, client, c.FeedURL, form)
+}
+
+// freshNonce discovers a current ERJ nonce.
+func (c *EuropeRemotely) freshNonce(ctx context.Context, client *http.Client) (string, error) {
+	fn := c.NonceFn
+	if fn == nil {
+		fn = func(ctx context.Context, cl *http.Client) (string, error) {
+			return DiscoverNonceFromURL(ctx, cl, c.homeURL())
+		}
+	}
+	nonce, err := fn(ctx, client)
+	if err != nil {
+		return "", fmt.Errorf("europe remotely: nonce: %w", err)
+	}
+	nonce = strings.TrimSpace(nonce)
+	if nonce == "" {
+		return "", fmt.Errorf("europe remotely: nonce: empty")
+	}
+	return nonce, nil
+}
+
+func (c *EuropeRemotely) homeURL() string {
+	if c.SiteBase != nil {
+		return c.SiteBase.String()
+	}
+	return DefaultSiteBaseURL
+}
+
+func isNonceRejection(err error) bool {
+	var se *statusError
+	if !errors.As(err, &se) {
+		return false
+	}
+	return se.code == http.StatusForbidden || se.code == http.StatusUnauthorized
+}
+
 func postForm(ctx context.Context, client *http.Client, rawURL string, form url.Values) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -292,7 +352,7 @@ func postForm(ctx context.Context, client *http.Client, rawURL string, form url.
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, httpStatusError(resp.Status, b)
+		return nil, httpStatusError(resp.StatusCode, resp.Status, b)
 	}
 	return b, nil
 }
@@ -313,15 +373,27 @@ func httpGet(ctx context.Context, client *http.Client, rawURL string) ([]byte, e
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, httpStatusError(resp.Status, b)
+		return nil, httpStatusError(resp.StatusCode, resp.Status, b)
 	}
 	return b, nil
 }
 
-func httpStatusError(status string, body []byte) error {
+// statusError carries the status code so a nonce rejection can be told apart
+// from any other non-2xx answer. Its message is unchanged: "HTTP <status>: <body>".
+type statusError struct {
+	code    int
+	status  string
+	snippet string
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("HTTP %s: %s", e.status, e.snippet)
+}
+
+func httpStatusError(code int, status string, body []byte) error {
 	snippet := string(body)
 	if len(snippet) > 200 {
 		snippet = snippet[:200] + "…"
 	}
-	return fmt.Errorf("HTTP %s: %s", status, strings.TrimSpace(snippet))
+	return &statusError{code: code, status: status, snippet: strings.TrimSpace(snippet)}
 }

@@ -19,3 +19,22 @@ type NavigatedDocument struct {
 type NavigatedFetcher interface {
 	FetchNavigated(ctx context.Context, rawURL string) (NavigatedDocument, error)
 }
+
+// PageSession is a page the browser keeps open. A request sent through it runs
+// inside that page, so it carries the origin's cookies, its TLS session and the
+// headers the site's own scripts send — which is what a bot check actually measures.
+// A clearance cookie copied out to another client does not survive that check.
+type PageSession interface {
+	// PostJSON sends a JSON POST from inside the page and reports status and body.
+	PostJSON(ctx context.Context, rawURL string, headers map[string]string, body []byte) (int, []byte, error)
+	// Close releases the page.
+	Close() error
+}
+
+// SessionOpener navigates to one absolute HTTPS URL and keeps the page open, so a
+// caller that needs the landing document and then further requests on that same
+// session (a CSRF token read from the HTML, say) can make them from inside the page.
+// The caller closes the returned PageSession.
+type SessionOpener interface {
+	OpenSession(ctx context.Context, rawURL string) (NavigatedDocument, PageSession, error)
+}

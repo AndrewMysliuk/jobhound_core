@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/browserfetch"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/utils"
 	"github.com/andrewmysliuk/jobhound_core/internal/domain/schema"
 )
@@ -39,6 +40,11 @@ type Board struct {
 	HTTPClient *http.Client
 	Countries  *utils.CountryResolver
 	Tenant     Tenant
+	// Session opens /jobs in a browser when the plain HTTP read is turned away by a
+	// bot check (careers.nea.com sits behind a Cloudflare challenge). The search then
+	// runs from inside that page. nil disables the fallback and such a tenant keeps
+	// failing with its 403.
+	Session browserfetch.SessionOpener
 	// MaxPages caps search pages. 0 means 40. Hitting the cap returns the jobs already mapped.
 	MaxPages int
 }
@@ -70,7 +76,6 @@ func Tenants() []Tenant {
 		{SourceID: "consider_balderton_capital", Host: "https://careers.balderton.com", BoardID: "balderton-capital"},
 		{SourceID: "consider_notion_capital", Host: "https://jobs.notion.vc", BoardID: "notion-capital"},
 		{SourceID: "consider_atlantic_labs", Host: "https://jobs.atlantic.vc", BoardID: "atlantic-labs"},
-		{SourceID: "consider_battery_ventures", Host: "https://jobs.battery.com", BoardID: "battery-ventures"},
 		{SourceID: "consider_panoramic_ventures", Host: "https://jobs.panoramic.vc", BoardID: "panoramic-ventures"},
 		{SourceID: "consider_ivp", Host: "https://careers.ivp.com", BoardID: "ivp"},
 		{SourceID: "consider_kleiner_perkins", Host: "https://jobs.kleinerperkins.com", BoardID: "kleiner-perkins"},
@@ -124,10 +129,6 @@ func (b *Board) FetchUnion(ctx context.Context, queries []string) ([]schema.Job,
 	if err != nil {
 		return nil, err
 	}
-	client, err := sessionClient(b.HTTPClient)
-	if err != nil {
-		return nil, err
-	}
 	sessionURL, err := url.JoinPath(host, "jobs")
 	if err != nil {
 		return nil, fmt.Errorf("consider: %s: session url: %w", b.Tenant.SourceID, err)
@@ -137,10 +138,11 @@ func (b *Board) FetchUnion(ctx context.Context, queries []string) ([]schema.Job,
 		return nil, fmt.Errorf("consider: %s: search url: %w", b.Tenant.SourceID, err)
 	}
 
-	token, err := b.openSession(ctx, client, sessionURL)
+	sess, err := b.openSession(ctx, sessionURL)
 	if err != nil {
 		return nil, err
 	}
+	defer sess.close()
 
 	meta, err := json.Marshal(struct {
 		Size int `json:"size"`
@@ -152,7 +154,7 @@ func (b *Board) FetchUnion(ctx context.Context, queries []string) ([]schema.Job,
 	seen := map[string]struct{}{}
 	var jobs []schema.Job
 	for page := 0; page < b.maxPages(); page++ {
-		pageJobs, nextMeta, err := b.searchPage(ctx, client, searchURL, token, meta, skills)
+		pageJobs, nextMeta, err := b.searchPage(ctx, sess, searchURL, meta, skills)
 		if err != nil {
 			return nil, err
 		}
@@ -253,29 +255,105 @@ func sessionClient(base *http.Client) (*http.Client, error) {
 	}, nil
 }
 
-func (b *Board) openSession(ctx context.Context, client *http.Client, sessionURL string) (string, error) {
+// session is one opened board: the csrf token the search endpoint demands plus the
+// transport it was issued to — a cookie jar on a plain HTTP client, or, past a bot
+// check, the browser page itself, which every later request then runs inside.
+type session struct {
+	client *http.Client
+	token  string
+	page   browserfetch.PageSession
+}
+
+func (s *session) close() {
+	if s != nil && s.page != nil {
+		_ = s.page.Close()
+	}
+}
+
+// openSession reads /jobs for the csrf token. A bot check that turns the plain HTTP
+// read away is retried in a browser, which solves it and stays open for the search.
+func (b *Board) openSession(ctx context.Context, sessionURL string) (*session, error) {
+	client, err := sessionClient(b.HTTPClient)
+	if err != nil {
+		return nil, err
+	}
+	token, challenged, err := b.sessionToken(ctx, client, sessionURL)
+	if err == nil {
+		return &session{client: client, token: token}, nil
+	}
+	if !challenged || b.Session == nil {
+		return nil, err
+	}
+	slog.InfoContext(ctx, "consider: bot check, retrying in a browser",
+		"source", b.Tenant.SourceID, "err", err)
+	sess, berr := b.browserSession(ctx, sessionURL)
+	if berr != nil {
+		// The plain HTTP failure is the one worth reporting; the browser was the fallback.
+		return nil, fmt.Errorf("%w (browser fallback: %v)", err, berr)
+	}
+	return sess, nil
+}
+
+// sessionToken reads /jobs over plain HTTP. challenged reports a bot check rather
+// than an ordinary failure, so only that case is worth reopening in a browser.
+func (b *Board) sessionToken(ctx context.Context, client *http.Client, sessionURL string) (token string, challenged bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sessionURL, http.NoBody)
 	if err != nil {
-		return "", fmt.Errorf("consider: %s: session request: %w", b.Tenant.SourceID, err)
+		return "", false, fmt.Errorf("consider: %s: session request: %w", b.Tenant.SourceID, err)
 	}
 	utils.SetCollectorUserAgent(req)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("consider: %s: GET /jobs: %w", b.Tenant.SourceID, err)
+		return "", false, fmt.Errorf("consider: %s: GET /jobs: %w", b.Tenant.SourceID, err)
 	}
 	body, err := readBody(resp)
 	if err != nil {
-		return "", fmt.Errorf("consider: %s: GET /jobs: %w", b.Tenant.SourceID, err)
+		return "", false, fmt.Errorf("consider: %s: GET /jobs: %w", b.Tenant.SourceID, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", statusErr(b.Tenant.SourceID, "GET /jobs", resp.StatusCode)
+		return "", isBotCheckStatus(resp.StatusCode), statusErr(b.Tenant.SourceID, "GET /jobs", resp.StatusCode)
 	}
 	token, ok := csrfFromHTML(body)
 	if !ok {
-		return "", fmt.Errorf("consider: %s: csrfToken missing", b.Tenant.SourceID)
+		// A 200 with no token is also what an interstitial looks like.
+		return "", isInterstitial(body), fmt.Errorf("consider: %s: csrfToken missing", b.Tenant.SourceID)
 	}
-	return token, nil
+	return token, false, nil
+}
+
+// browserSession opens /jobs in a browser and keeps that page. The search runs inside
+// it: a clearance cookie copied out to a plain client is challenged again, because the
+// check also weighs the TLS session and the headers the page would send.
+func (b *Board) browserSession(ctx context.Context, sessionURL string) (*session, error) {
+	doc, page, err := b.Session.OpenSession(ctx, sessionURL)
+	if err != nil {
+		return nil, fmt.Errorf("consider: %s: browser session: %w", b.Tenant.SourceID, err)
+	}
+	token, ok := csrfFromHTML(doc.HTML)
+	if !ok {
+		_ = page.Close()
+		return nil, fmt.Errorf("consider: %s: csrfToken missing after browser session", b.Tenant.SourceID)
+	}
+	return &session{token: token, page: page}, nil
+}
+
+// isBotCheckStatus reports the statuses a bot check answers a plain client with.
+func isBotCheckStatus(code int) bool {
+	return code == http.StatusForbidden || code == http.StatusUnauthorized || code == http.StatusServiceUnavailable
+}
+
+// interstitialMarkers appear in a challenge page served in place of the board.
+var interstitialMarkers = []string{"Just a moment", "cf-challenge", "cf_chl_opt", "Checking your browser"}
+
+func isInterstitial(body []byte) bool {
+	s := string(body)
+	for _, marker := range interstitialMarkers {
+		if strings.Contains(s, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func csrfFromHTML(body []byte) (string, bool) {
@@ -290,7 +368,7 @@ func csrfFromHTML(body []byte) (string, bool) {
 	return token, true
 }
 
-func (b *Board) searchPage(ctx context.Context, client *http.Client, searchURL, token string, meta json.RawMessage, skills []string) ([]jobWire, json.RawMessage, error) {
+func (b *Board) searchPage(ctx context.Context, s *session, searchURL string, meta json.RawMessage, skills []string) ([]jobWire, json.RawMessage, error) {
 	payload, err := json.Marshal(searchBody{
 		Meta: meta,
 		Board: boardBody{
@@ -306,25 +384,42 @@ func (b *Board) searchPage(ctx context.Context, client *http.Client, searchURL, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("consider: %s: search body: %w", b.Tenant.SourceID, err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, searchURL, bytes.NewReader(payload))
-	if err != nil {
-		return nil, nil, fmt.Errorf("consider: %s: search request: %w", b.Tenant.SourceID, err)
-	}
-	utils.SetCollectJSONPostHeaders(req)
-	req.Header.Set("x-csrf-token", token)
-
-	resp, err := client.Do(req)
+	status, body, err := b.postSearch(ctx, s, searchURL, payload)
 	if err != nil {
 		return nil, nil, fmt.Errorf("consider: %s: search: %w", b.Tenant.SourceID, err)
+	}
+	if status != http.StatusOK {
+		return nil, nil, statusErr(b.Tenant.SourceID, "search", status)
+	}
+	return decodeSearch(b.Tenant.SourceID, body)
+}
+
+// postSearch sends one search request on whichever transport the session holds.
+func (b *Board) postSearch(ctx context.Context, s *session, searchURL string, payload []byte) (int, []byte, error) {
+	headers := map[string]string{
+		"Content-Type": "application/json",
+		"x-csrf-token": s.token,
+	}
+	if s.page != nil {
+		return s.page.PostJSON(ctx, searchURL, headers, payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, searchURL, bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, err
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	utils.SetCollectorUserAgent(req)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return 0, nil, err
 	}
 	body, err := readBody(resp)
 	if err != nil {
-		return nil, nil, fmt.Errorf("consider: %s: search: %w", b.Tenant.SourceID, err)
+		return 0, nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, nil, statusErr(b.Tenant.SourceID, "search", resp.StatusCode)
-	}
-	return decodeSearch(b.Tenant.SourceID, body)
+	return resp.StatusCode, body, nil
 }
 
 func decodeSearch(sourceID string, body []byte) ([]jobWire, json.RawMessage, error) {

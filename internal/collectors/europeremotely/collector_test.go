@@ -3,6 +3,7 @@ package europeremotely
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -135,6 +136,7 @@ func TestFetch_httptest(t *testing.T) {
 		HTTPClient: srv.Client(),
 		FeedURL:    srv.URL + "/ajax",
 		FeedForm:   url.Values{"action": {"test"}},
+		NonceFn:    stubNonce("test-nonce"),
 		SiteBase:   siteBase,
 		Countries:  testCountriesResolver(t),
 	}
@@ -207,6 +209,7 @@ func TestFetch_maxFeedPagesStopsDespiteHasMore(t *testing.T) {
 		HTTPClient: srv.Client(),
 		FeedURL:    srv.URL + "/ajax",
 		FeedForm:   url.Values{"action": {"test"}},
+		NonceFn:    stubNonce("test-nonce"),
 		SiteBase:   siteBase,
 		Countries:  testCountriesResolver(t),
 	}
@@ -250,6 +253,7 @@ func TestFetch_maxJobsStopsEarly(t *testing.T) {
 		HTTPClient: srv.Client(),
 		FeedURL:    srv.URL + "/ajax",
 		FeedForm:   url.Values{"action": {"test"}},
+		NonceFn:    stubNonce("test-nonce"),
 		SiteBase:   siteBase,
 		Countries:  testCountriesResolver(t),
 		MaxJobs:    1,
@@ -292,6 +296,7 @@ func TestFetch_skipsDetailHTTPError(t *testing.T) {
 		HTTPClient: srv.Client(),
 		FeedURL:    srv.URL + "/ajax",
 		FeedForm:   url.Values{"action": {"test"}},
+		NonceFn:    stubNonce("test-nonce"),
 		SiteBase:   siteBase,
 		Countries:  testCountriesResolver(t),
 	}
@@ -310,4 +315,101 @@ func TestResolvePostedAt_relativeClock(t *testing.T) {
 	want := anchor.Add(-48 * time.Hour)
 	require.True(t, got.Equal(want.UTC()))
 	require.Empty(t, warned)
+}
+
+// stubNonce keeps Fetch offline: nonce discovery would otherwise read the live homepage.
+func stubNonce(nonce string) func(context.Context, *http.Client) (string, error) {
+	return func(context.Context, *http.Client) (string, error) { return nonce, nil }
+}
+
+func TestFetch_refreshesNonceOnFeedRejection(t *testing.T) {
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	listingURL := srv.URL + "/job/example-slug/"
+	htmlFrag := `<div class="job-card"><h2 class="job-title"><a href="` + listingURL + `">Senior Go Engineer</a></h2><div class="company-name">Acme EU</div><div class="meta-item meta-location">Germany, Remote</div><div class="meta-item meta-type">Full Time</div><div class="job-time">Posted 2 days ago</div></div>`
+	feedBytes, err := json.Marshal(map[string]any{"has_more": false, "html": htmlFrag})
+	require.NoError(t, err)
+
+	var seenNonces []string
+	mux.HandleFunc("/ajax", func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseForm())
+		nonce := r.FormValue("nonce")
+		seenNonces = append(seenNonces, nonce)
+		w.Header().Set("Content-Type", "application/json")
+		// The live site answers a dead nonce exactly like this.
+		if nonce != "fresh-nonce" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"success":false,"data":{"message":"Invalid request."}}`))
+			return
+		}
+		_, _ = w.Write(feedBytes)
+	})
+	detailHandler := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(detailFixtureHTML))
+	}
+	mux.HandleFunc("/job/example-slug", detailHandler)
+	mux.HandleFunc("/job/example-slug/", detailHandler)
+
+	siteBase, err := url.Parse(srv.URL + "/")
+	require.NoError(t, err)
+
+	var discoveries int
+	coll := &EuropeRemotely{
+		HTTPClient: srv.Client(),
+		FeedURL:    srv.URL + "/ajax",
+		FeedForm:   url.Values{"action": {"test"}},
+		SiteBase:   siteBase,
+		Countries:  testCountriesResolver(t),
+		NonceFn: func(context.Context, *http.Client) (string, error) {
+			discoveries++
+			if discoveries == 1 {
+				return "stale-nonce", nil
+			}
+			return "fresh-nonce", nil
+		},
+	}
+
+	jobs, err := coll.Fetch(context.Background())
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	require.Equal(t, []string{"stale-nonce", "fresh-nonce"}, seenNonces)
+	require.Equal(t, 2, discoveries)
+}
+
+func TestFetch_feedRejectionSurvivesOneRetryOnly(t *testing.T) {
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	var calls int
+	mux.HandleFunc("/ajax", func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"success":false,"data":{"message":"Invalid request."}}`))
+	})
+	siteBase, err := url.Parse(srv.URL + "/")
+	require.NoError(t, err)
+
+	var discoveries int
+	coll := &EuropeRemotely{
+		HTTPClient: srv.Client(),
+		FeedURL:    srv.URL + "/ajax",
+		FeedForm:   url.Values{"action": {"test"}},
+		SiteBase:   siteBase,
+		Countries:  testCountriesResolver(t),
+		NonceFn: func(context.Context, *http.Client) (string, error) {
+			discoveries++
+			return fmt.Sprintf("nonce-%d", discoveries), nil
+		},
+	}
+
+	_, err = coll.Fetch(context.Background())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "feed page 1")
+	require.Contains(t, err.Error(), "403")
+	require.Equal(t, 2, calls)
 }

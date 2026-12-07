@@ -38,6 +38,7 @@ func TestTenants(t *testing.T) {
 		{SourceID: "getro_earlybird", CollectionID: 617},
 		{SourceID: "getro_firstminute", CollectionID: 178},
 		{SourceID: "getro_craft_ventures", CollectionID: 340},
+		{SourceID: "getro_battery_ventures", CollectionID: 59492},
 	}, Tenants())
 }
 

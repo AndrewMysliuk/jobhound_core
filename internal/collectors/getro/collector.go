@@ -60,6 +60,8 @@ func Tenants() []Tenant {
 		{SourceID: "getro_earlybird", CollectionID: 617},
 		{SourceID: "getro_firstminute", CollectionID: 178},
 		{SourceID: "getro_craft_ventures", CollectionID: 340},
+		// Battery Ventures moved its board off Consider onto Getro (network 59492).
+		{SourceID: "getro_battery_ventures", CollectionID: 59492},
 	}
 }
 

@@ -109,9 +109,15 @@ func sleepOrCtxDone(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// navOptions selects what one navigation reports beyond the HTML.
+type navOptions struct {
+	// reportURL fills FinalURL and overrides the page User-Agent.
+	reportURL bool
+}
+
 // FetchHTMLDocument navigates to rawURL, waits for load, then returns the document HTML.
 func (f *RodFetcher) FetchHTMLDocument(ctx context.Context, rawURL string) ([]byte, error) {
-	doc, err := f.navigate(ctx, rawURL, false)
+	doc, err := f.navigate(ctx, rawURL, navOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -121,46 +127,136 @@ func (f *RodFetcher) FetchHTMLDocument(ctx context.Context, rawURL string) ([]by
 // FetchNavigated navigates to rawURL and returns the HTML plus the URL after redirects.
 // It sends the shared browser User-Agent. FetchHTMLDocument does not.
 func (f *RodFetcher) FetchNavigated(ctx context.Context, rawURL string) (NavigatedDocument, error) {
-	return f.navigate(ctx, rawURL, true)
+	doc, err := f.navigate(ctx, rawURL, navOptions{reportURL: true})
+	if err != nil {
+		return NavigatedDocument{}, err
+	}
+	return NavigatedDocument{FinalURL: doc.FinalURL, HTML: doc.HTML}, nil
 }
 
-func (f *RodFetcher) navigate(ctx context.Context, rawURL string, reportURL bool) (NavigatedDocument, error) {
+// OpenSession navigates to rawURL and hands back the landing document along with the
+// page itself, still open, so follow-up requests can be made from inside it. It
+// implements [SessionOpener]. The caller must Close the returned session.
+func (f *RodFetcher) OpenSession(ctx context.Context, rawURL string) (NavigatedDocument, PageSession, error) {
+	if f == nil || f.browser == nil {
+		return NavigatedDocument{}, nil, fmt.Errorf("browserfetch: nil RodFetcher")
+	}
+	f.pageMu.Lock()
+	doc, page, err := f.navigateLocked(ctx, rawURL, navOptions{reportURL: true})
+	f.pageMu.Unlock()
+	if err != nil {
+		return NavigatedDocument{}, nil, err
+	}
+	// The lock is released here on purpose: a session lives as long as the caller
+	// needs it, and holding it would stall every other browser-backed collector.
+	return doc, &rodSession{page: page, timeout: f.navTimeout}, nil
+}
+
+// rodSession is one open page used for in-page requests.
+type rodSession struct {
+	page    *rod.Page
+	timeout time.Duration
+	mu      sync.Mutex
+	closed  bool
+}
+
+// postJSONScript runs in the page, so the request carries that page's cookies,
+// TLS session and client hints. credentials:"include" keeps the cookies on.
+const postJSONScript = `async (url, headers, body) => {
+	const res = await fetch(url, {
+		method: "POST",
+		headers: headers,
+		body: body,
+		credentials: "include",
+	});
+	return { status: res.status, body: await res.text() };
+}`
+
+// PostJSON implements [PageSession].
+func (s *rodSession) PostJSON(ctx context.Context, rawURL string, headers map[string]string, body []byte) (int, []byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.page == nil {
+		return 0, nil, fmt.Errorf("browserfetch: session is closed")
+	}
+	if _, err := requireAbsoluteHTTPS(rawURL); err != nil {
+		return 0, nil, err
+	}
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	p := s.page.Context(ctx).Timeout(s.timeout)
+	res, err := p.Eval(postJSONScript, rawURL, headers, string(body))
+	if err != nil {
+		return 0, nil, fmt.Errorf("browserfetch: in-page post: %w", err)
+	}
+	return res.Value.Get("status").Int(), []byte(res.Value.Get("body").Str()), nil
+}
+
+// Close implements [PageSession]. It is safe to call more than once.
+func (s *rodSession) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.page == nil {
+		return nil
+	}
+	s.closed = true
+	return s.page.Close()
+}
+
+func (f *RodFetcher) navigate(ctx context.Context, rawURL string, opts navOptions) (NavigatedDocument, error) {
 	if f == nil || f.browser == nil {
 		return NavigatedDocument{}, fmt.Errorf("browserfetch: nil RodFetcher")
 	}
 	f.pageMu.Lock()
 	defer f.pageMu.Unlock()
-	doc, err := f.navigateLocked(ctx, rawURL, reportURL)
+	doc, page, err := f.navigateLocked(ctx, rawURL, opts)
+	closePage(page)
 	if err != nil || !cloudflareBlocked(doc.HTML) {
 		return doc, err
 	}
 	if err := f.relaunch(); err != nil {
 		return NavigatedDocument{}, err
 	}
-	return f.navigateLocked(ctx, rawURL, reportURL)
+	doc, page, err = f.navigateLocked(ctx, rawURL, opts)
+	closePage(page)
+	return doc, err
 }
 
-func (f *RodFetcher) navigateLocked(ctx context.Context, rawURL string, reportURL bool) (NavigatedDocument, error) {
+func closePage(p *rod.Page) {
+	if p != nil {
+		_ = p.Close()
+	}
+}
+
+// navigateLocked returns the open page: the caller closes it, or keeps it for a session.
+// The page is closed here only when the call fails.
+func (f *RodFetcher) navigateLocked(ctx context.Context, rawURL string, opts navOptions) (doc NavigatedDocument, keep *rod.Page, err error) {
 	if f == nil || f.browser == nil {
-		return NavigatedDocument{}, fmt.Errorf("browserfetch: nil RodFetcher")
+		return NavigatedDocument{}, nil, fmt.Errorf("browserfetch: nil RodFetcher")
 	}
 	if err := ctx.Err(); err != nil {
-		return NavigatedDocument{}, err
+		return NavigatedDocument{}, nil, err
 	}
 	u, err := requireAbsoluteHTTPS(rawURL)
 	if err != nil {
-		return NavigatedDocument{}, err
+		return NavigatedDocument{}, nil, err
 	}
 	page, err := f.browser.Page(proto.TargetCreateTarget{})
 	if err != nil {
-		return NavigatedDocument{}, fmt.Errorf("browserfetch: new page: %w", err)
+		return NavigatedDocument{}, nil, fmt.Errorf("browserfetch: new page: %w", err)
 	}
-	defer func() { _ = page.Close() }()
+	ok := false
+	defer func() {
+		if !ok {
+			_ = page.Close()
+		}
+	}()
 
 	p := page.Context(ctx).Timeout(f.navTimeout)
-	if reportURL {
+	if opts.reportURL {
 		if err := p.SetUserAgent(browserUserAgentOverride()); err != nil {
-			return NavigatedDocument{}, fmt.Errorf("browserfetch: user agent: %w", err)
+			return NavigatedDocument{}, nil, fmt.Errorf("browserfetch: user agent: %w", err)
 		}
 	}
 
@@ -175,32 +271,32 @@ func (f *RodFetcher) navigateLocked(ctx context.Context, rawURL string, reportUR
 	}()
 
 	if err := p.Navigate(u); err != nil {
-		return NavigatedDocument{}, fmt.Errorf("browserfetch: navigate: %w", err)
+		return NavigatedDocument{}, nil, fmt.Errorf("browserfetch: navigate: %w", err)
 	}
 	wait()
 	waitCalled = true
 
 	if err := sleepOrCtxDone(p.GetContext(), postLoadSettle); err != nil {
-		return NavigatedDocument{}, fmt.Errorf("browserfetch: settle after load: %w", err)
+		return NavigatedDocument{}, nil, fmt.Errorf("browserfetch: settle after load: %w", err)
 	}
 	html, err := p.HTML()
 	if err != nil {
-		return NavigatedDocument{}, fmt.Errorf("browserfetch: read html: %w", err)
+		return NavigatedDocument{}, nil, fmt.Errorf("browserfetch: read html: %w", err)
 	}
 	html, err = waitPastChallenge(p, html)
 	if err != nil {
-		return NavigatedDocument{}, err
+		return NavigatedDocument{}, nil, err
 	}
-	doc := NavigatedDocument{HTML: []byte(html)}
-	if !reportURL {
-		return doc, nil
+	doc = NavigatedDocument{HTML: []byte(html)}
+	if opts.reportURL {
+		info, ierr := p.Info()
+		if ierr != nil {
+			return NavigatedDocument{}, nil, fmt.Errorf("browserfetch: page url: %w", ierr)
+		}
+		doc.FinalURL = info.URL
 	}
-	info, err := p.Info()
-	if err != nil {
-		return NavigatedDocument{}, fmt.Errorf("browserfetch: page url: %w", err)
-	}
-	doc.FinalURL = info.URL
-	return doc, nil
+	ok = true
+	return doc, page, nil
 }
 
 // Close shuts down the browser process.

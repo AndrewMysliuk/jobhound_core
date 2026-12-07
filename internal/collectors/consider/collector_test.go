@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors"
+	"github.com/andrewmysliuk/jobhound_core/internal/collectors/browserfetch"
 	"github.com/andrewmysliuk/jobhound_core/internal/collectors/utils"
 	"github.com/andrewmysliuk/jobhound_core/internal/domain/schema"
 )
@@ -505,4 +506,167 @@ func jobJSON(id, title string) string {
 		return ""
 	}
 	return string(b)
+}
+
+// stubSession stands in for the browser: it answers with a fixed landing page and
+// records the in-page requests the collector then makes on that session.
+type stubSession struct {
+	html   string
+	err    error
+	calls  int
+	gotURL string
+
+	postStatus int
+	postBody   []byte
+	postErr    error
+
+	posts       int
+	postHeaders []map[string]string
+	postBodies  [][]byte
+	closed      int
+}
+
+func (s *stubSession) OpenSession(_ context.Context, rawURL string) (browserfetch.NavigatedDocument, browserfetch.PageSession, error) {
+	s.calls++
+	s.gotURL = rawURL
+	if s.err != nil {
+		return browserfetch.NavigatedDocument{}, nil, s.err
+	}
+	return browserfetch.NavigatedDocument{FinalURL: rawURL, HTML: []byte(s.html)}, s, nil
+}
+
+func (s *stubSession) PostJSON(_ context.Context, _ string, headers map[string]string, body []byte) (int, []byte, error) {
+	s.posts++
+	s.postHeaders = append(s.postHeaders, headers)
+	s.postBodies = append(s.postBodies, body)
+	if s.postErr != nil {
+		return 0, nil, s.postErr
+	}
+	status := s.postStatus
+	if status == 0 {
+		status = http.StatusOK
+	}
+	return status, s.postBody, nil
+}
+
+func (s *stubSession) Close() error {
+	s.closed++
+	return nil
+}
+
+func TestFetchUnion_botCheckFallsBackToBrowser(t *testing.T) {
+	t.Parallel()
+
+	t.Run("403 on /jobs reopens the session in a browser and searches inside it", func(t *testing.T) {
+		t.Parallel()
+		var directSearches int
+		board := newStubBoard(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/jobs":
+				// What a Cloudflare managed challenge answers a plain client with.
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, `<html><head><title>Just a moment...</title></head></html>`)
+			case "/api-boards/search-jobs":
+				directSearches++
+				w.WriteHeader(http.StatusForbidden)
+			}
+		})
+		sess := &stubSession{
+			html:     `<html><script>{"csrfToken":"csrf-browser"}</script></html>`,
+			postBody: searchPageJSON,
+		}
+		board.Session = sess
+		board.MaxPages = 1
+		board.Countries = testCountriesResolver(t)
+
+		jobs, err := board.FetchUnion(context.Background(), []string{"golang"})
+		require.NoError(t, err)
+		require.NotEmpty(t, jobs)
+		require.Equal(t, 1, sess.calls)
+		require.Equal(t, board.Tenant.Host+"/jobs", sess.gotURL)
+		// The search never leaves the browser, so the plain client is not used again.
+		require.Zero(t, directSearches)
+		require.Equal(t, 1, sess.posts)
+		require.Equal(t, "csrf-browser", sess.postHeaders[0]["x-csrf-token"])
+		require.Equal(t, "application/json", sess.postHeaders[0]["Content-Type"])
+		require.Contains(t, string(sess.postBodies[0]), `"resume:Go"`)
+		require.Equal(t, 1, sess.closed)
+	})
+
+	t.Run("a 200 board never opens a browser", func(t *testing.T) {
+		t.Parallel()
+		board := newStubBoard(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/jobs" {
+				_, _ = io.WriteString(w, `{"csrfToken":"csrf-1"}`)
+				return
+			}
+			if r.Header.Get("User-Agent") != utils.DefaultUserAgent {
+				w.WriteHeader(http.StatusTeapot)
+				return
+			}
+			_, _ = io.WriteString(w, `{"jobs":[]}`)
+		})
+		sess := &stubSession{html: `{"csrfToken":"csrf-browser"}`}
+		board.Session = sess
+
+		_, err := board.FetchUnion(context.Background(), []string{"golang"})
+		require.NoError(t, err)
+		require.Zero(t, sess.calls)
+	})
+
+	t.Run("without a fetcher the 403 is reported as before", func(t *testing.T) {
+		t.Parallel()
+		board := newStubBoard(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+		})
+		_, err := board.FetchUnion(context.Background(), []string{"golang"})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "GET /jobs: HTTP 403")
+		require.NotContains(t, err.Error(), "browser")
+	})
+
+	t.Run("a failing browser keeps the original error", func(t *testing.T) {
+		t.Parallel()
+		board := newStubBoard(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+		})
+		sess := &stubSession{err: errors.New("chromium is not here")}
+		board.Session = sess
+
+		_, err := board.FetchUnion(context.Background(), []string{"golang"})
+		require.Error(t, err)
+		require.Equal(t, 1, sess.calls)
+		require.Contains(t, err.Error(), "GET /jobs: HTTP 403")
+		require.Contains(t, err.Error(), "chromium is not here")
+	})
+
+	t.Run("404 is not a bot check", func(t *testing.T) {
+		t.Parallel()
+		board := newStubBoard(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		})
+		sess := &stubSession{html: `{"csrfToken":"csrf-browser"}`}
+		board.Session = sess
+
+		_, err := board.FetchUnion(context.Background(), []string{"golang"})
+		require.Error(t, err)
+		require.ErrorIs(t, err, collectors.ErrTenantUnavailable)
+		require.Zero(t, sess.calls)
+	})
+
+	t.Run("a 200 interstitial with no token also reopens in a browser", func(t *testing.T) {
+		t.Parallel()
+		board := newStubBoard(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/jobs" {
+				_, _ = io.WriteString(w, `<html><title>Just a moment...</title><div class="cf-challenge"></div></html>`)
+			}
+		})
+		sess := &stubSession{html: `{"csrfToken":"csrf-browser"}`, postBody: []byte(`{"jobs":[]}`)}
+		board.Session = sess
+
+		_, err := board.FetchUnion(context.Background(), []string{"golang"})
+		require.NoError(t, err)
+		require.Equal(t, 1, sess.calls)
+		require.Equal(t, 1, sess.posts)
+	})
 }

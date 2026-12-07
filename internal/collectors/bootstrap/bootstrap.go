@@ -4,7 +4,6 @@ package bootstrap
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -110,20 +109,18 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 		}
 		erHTTP = c
 	}
-	nonce, nonceErr := europeremotely.DiscoverNonce(ctx, erHTTP)
-	if nonceErr != nil {
-		slog.Warn("europe remotely nonce discovery failed; that source will error on fetch", "error", nonceErr)
-	}
+	// Every europe_remotely lane shares this client, so they share one request stream:
+	// the site's rate limit counts requests per IP, not per lane.
+	erHTTP = utils.PacedClient(erHTTP, erCfg.MinInterval, erCfg.Cooldown)
 	siteBase, err := europeremotely.DefaultSiteBase()
 	if err != nil {
 		return Collectors{}, err
 	}
+	// No nonce here: the collector discovers one per run. A nonce taken at process
+	// start expires (WordPress nonces last at most a day) and the feed then 403s.
 	feedForm := url.Values{
 		"action":  {"erj_ajax_search"},
 		"website": {""},
-	}
-	if nonceErr == nil {
-		feedForm.Set("nonce", nonce)
 	}
 	er := &europeremotely.EuropeRemotely{
 		HTTPClient: erHTTP,
@@ -131,7 +128,6 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 		FeedForm:   feedForm,
 		SiteBase:   siteBase,
 		Countries:  cr,
-		StartErr:   nonceErr,
 	}
 	wn := &workingnomads.WorkingNomads{
 		HTTPClient: httpClient,
@@ -194,6 +190,11 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 			AllowCountries:      echojobs.DefaultAllowCountries(),
 		}
 	}
+	// Typed nil in an interface field is not nil, so only a live fetcher is handed over.
+	var considerSession browserfetch.SessionOpener
+	if rodFetch != nil {
+		considerSession = rodFetch
+	}
 	considerRows := consider.Tenants()
 	considerColls := make([]collectors.Collector, 0, len(considerRows))
 	for _, tenant := range considerRows {
@@ -201,6 +202,7 @@ func MVPCollectors(ctx context.Context, httpClient *http.Client, dataDir string,
 			HTTPClient: httpClient,
 			Countries:  cr,
 			Tenant:     tenant,
+			Session:    considerSession,
 		})
 	}
 	getroRows := getro.Tenants()

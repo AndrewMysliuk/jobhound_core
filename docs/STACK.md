@@ -174,6 +174,8 @@ From `internal/config` (single source). Values not listed. Rows below are taken 
 | `JOBHOUND_BROWSER_NAV_TIMEOUT_MS` | Navigation timeout, milliseconds. Default: 120000. |
 | `JOBHOUND_BROWSER_NO_SANDBOX` | Chromium --no-sandbox. Default: false. |
 | `JOBHOUND_EUROPE_REMOTELY_PROXY` | Docker Compose sets http://host.docker.internal:18080; make docker-up listens there via cmd/ipv6proxy. |
+| `JOBHOUND_EUROPE_REMOTELY_MIN_INTERVAL_MS` | Smallest gap between two euremotejobs.com requests, shared by every lane of that source (default 500; 0 turns pacing off). |
+| `JOBHOUND_EUROPE_REMOTELY_COOLDOWN_MS` | Pause after the site answers 429 before the next request (default 30000). |
 | `JOBHOUND_TEMPORAL_ADDRESS` | Temporal frontend. Required for worker and API workflow start; no default. |
 | `JOBHOUND_TEMPORAL_NAMESPACE` | Namespace. Default: default. |
 | `JOBHOUND_TEMPORAL_TASK_QUEUE` | Task queue. Default: jobhound. |

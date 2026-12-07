@@ -59,3 +59,58 @@ func TestHiringScope_remoteCountries(t *testing.T) {
 		require.Empty(t, jobs[0].CompanyWebsite)
 	})
 }
+
+func TestJobsFromListing_applyURLNotAbsolute(t *testing.T) {
+	t.Run("bare e-mail is dropped and the row is kept", func(t *testing.T) {
+		row, ok := listingJobFromRow(nil, map[string]any{
+			"id":           "3",
+			"slug":         "toolkit-llc-full-stack-web-application-developer-2",
+			"title":        "Full Stack Web Application Developer",
+			"organization": map[string]any{"name": "Toolkit LLC"},
+			"apply_url":    "tyler@tritoolkit.com",
+			"work_place":   []any{"remote"},
+		})
+		require.True(t, ok)
+
+		jobs, err := jobsFromListing([]ListingJob{row})
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+		require.Empty(t, jobs[0].ApplyURL)
+		require.Equal(t, "https://vuejobs.com/jobs/toolkit-llc-full-stack-web-application-developer-2", jobs[0].URL)
+	})
+
+	t.Run("one bad row does not fail the batch", func(t *testing.T) {
+		bad, ok := listingJobFromRow(nil, map[string]any{
+			"id": "4", "slug": "bad", "title": "Bad",
+			"organization": map[string]any{"name": "Acme"},
+			"apply_url":    "/relative/apply",
+		})
+		require.True(t, ok)
+		good, ok := listingJobFromRow(nil, map[string]any{
+			"id": "5", "slug": "good", "title": "Good",
+			"organization": map[string]any{"name": "Acme"},
+			"apply_url":    "https://ats.example/apply/5",
+		})
+		require.True(t, ok)
+
+		jobs, err := jobsFromListing([]ListingJob{bad, good})
+		require.NoError(t, err)
+		require.Len(t, jobs, 2)
+		require.Empty(t, jobs[0].ApplyURL)
+		require.Equal(t, "https://ats.example/apply/5", jobs[1].ApplyURL)
+	})
+
+	t.Run("mailto is kept as is", func(t *testing.T) {
+		row, ok := listingJobFromRow(nil, map[string]any{
+			"id": "6", "slug": "mailto", "title": "Mailto",
+			"organization": map[string]any{"name": "Acme"},
+			"apply_url":    "mailto:jobs@acme.example",
+		})
+		require.True(t, ok)
+
+		jobs, err := jobsFromListing([]ListingJob{row})
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+		require.Equal(t, "mailto:jobs@acme.example", jobs[0].ApplyURL)
+	})
+}

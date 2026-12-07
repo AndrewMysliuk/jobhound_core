@@ -335,6 +335,7 @@ func TestEuropeRemotely_debugPassesSearchKeywordsToFeed(t *testing.T) {
 		FeedURL:    upstream.URL + "/ajax",
 		FeedForm:   url.Values{"action": {"erj_ajax_search"}, "nonce": {"n"}, "website": {""}},
 		SiteBase:   siteBase,
+		NonceFn:    func(context.Context, *http.Client) (string, error) { return "n", nil },
 	}
 	wn := stubCollector{name: "working_nomads"}
 	dbg := httptest.NewServer(newTestHandler(er, wn, stubCollector{name: "himalayas"}, stubCollector{name: "builtin"}, er))
