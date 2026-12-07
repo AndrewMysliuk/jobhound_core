@@ -104,7 +104,7 @@ Every source implements `collectors.Collector` (`Name` + `Fetch`). Optional: `Qu
 
 | `Job.Source` | Site | Transport (fact) | Ingest children |
 |--------------|------|------------------|-----------------|
-| `europe_remotely` | euremotejobs.com | T2: WP `admin-ajax.php` HTML fragment + detail GET. Docker worker/agent send this source through `JOBHOUND_EUROPE_REMOTELY_PROXY` (`http://host.docker.internal:18080` → host `cmd/ipv6proxy`). Empty proxy dials directly (correct on a host that has IPv6). Every lane of this source shares one paced HTTP client (`utils.PacedClient`, default 500 ms between requests, 30 s off after a 429): the site answers a burst with Cloudflare error 1015, and one run reads a detail page per job across three lanes. | one child per `queries` phrase |
+| `europe_remotely` | euremotejobs.com | T2: WP `admin-ajax.php` HTML fragment + detail GET. Docker worker/agent send this source through `JOBHOUND_EUROPE_REMOTELY_PROXY` (`http://host.docker.internal:18080` → host `cmd/ipv6proxy`). Empty proxy dials directly (correct on a host that has IPv6). Every lane of this source shares one paced HTTP client (`utils.PacedClient`, default 1200 ms between requests, 30 s off after a 429): the site answers a burst with Cloudflare error 1015, and one run reads a detail page per job across three lanes. | one child per `queries` phrase |
 | `working_nomads` | workingnomads.com | T2: Elasticsearch JSON `jobsapi/_search` | one child per `queries` phrase |
 | `builtin` | builtin.com/jobs/remote | T2 parse; **T3 rod** for HTML by default (`browserfetch` + Chromium) | one child per `queries` phrase |
 | `himalayas` | himalayas.app | T2: public JSON API (`/jobs/api`, `/jobs/api/search`) | one child per `queries` phrase |
